@@ -70,7 +70,8 @@ namespace Arthur.LmuOverlay
         readonly Action<string,Exception> error;
         string session="";
         CountrySnapshot snapshot;
-        double nextPoll, received;
+        double nextPoll, received, lastLogged = -100;
+        int consecutiveFailures;
         bool busy, disposed;
         public volatile string Status="Bandeiras: aguardando o lobby";
         public CountryService() : this(ReadLobby,null) { }
@@ -78,7 +79,7 @@ namespace Arthur.LmuOverlay
         internal CountryService(Func<CountrySnapshot> source,Action<string,Exception> log) { read=source;error=log; }
         public void Clear()
         {
-            lock(gate) { session=""; snapshot=null; nextPoll=0; Status="Bandeiras: aguardando o lobby"; }
+            lock(gate) { session=""; snapshot=null; nextPoll=0; consecutiveFailures=0; Status="Bandeiras: aguardando o lobby"; }
         }
         public void Apply(Frame f,double now,bool enabled)
         {
@@ -92,7 +93,7 @@ namespace Arthur.LmuOverlay
             lock(gate)
             {
                 if(disposed) return;
-                if(session!=f.SessionKey) { session=f.SessionKey; snapshot=null; nextPoll=0; }
+                if(session!=f.SessionKey) { session=f.SessionKey; snapshot=null; nextPoll=0; consecutiveFailures=0; }
                 current=now-received<=30 ? snapshot : null;
                 if(!busy && now>=nextPoll) { busy=true; nextPoll=now+10; requested=session; }
             }
@@ -103,24 +104,33 @@ namespace Arthur.LmuOverlay
                 ThreadPool.QueueUserWorkItem(delegate
                 {
                     CountrySnapshot answer=null;
+                    Exception err=null;
                     try { answer=read(); }
                     catch(Exception e)
                     {
                         if(!(e is InvalidDataException) && !(e is WebException) && !(e is IOException) && !(e is SerializationException) &&
                             !(e is System.Xml.XmlException) && !(e is ArgumentException) && !(e is InvalidOperationException)) throw;
-                        if(error!=null) error("Bandeiras: consulta indisponível; overlay mantido",e);
+                        err=e;
                     }
                     finally
                     {
+                        bool shouldLog=false;
                         lock(gate)
                         {
                             if(!disposed && session==key)
                             {
-                                if(answer!=null) { snapshot=answer; received=now; Status="Bandeiras: nacionalidade informada pelo lobby"; }
-                                else Status="Bandeiras indisponíveis neste lobby • sem país presumido";
+                                if(answer!=null) { snapshot=answer; received=now; consecutiveFailures=0; Status="Bandeiras: nacionalidade informada pelo lobby"; }
+                                else
+                                {
+                                    consecutiveFailures++;
+                                    nextPoll=now+(consecutiveFailures>=2 ? 30 : 10);
+                                    Status="Bandeiras indisponíveis neste lobby • sem país presumido";
+                                    if(err!=null && now-lastLogged>=60) { lastLogged=now; shouldLog=true; }
+                                }
                             }
                             busy=false;
                         }
+                        if(shouldLog && error!=null) error("Bandeiras: consulta indisponível; overlay mantido",err);
                     }
                 });
             }
@@ -132,16 +142,24 @@ namespace Arthur.LmuOverlay
             request.Method="GET"; request.Proxy=null; request.AllowAutoRedirect=false;
             request.Timeout=900; request.ReadWriteTimeout=900; request.UseDefaultCredentials=false;
             request.Accept="application/json";
-            using(var response=(HttpWebResponse)request.GetResponse())
+            try
             {
-                if(response.StatusCode!=HttpStatusCode.OK || response.ContentLength>1024*1024) throw new InvalidDataException();
-                using(var reader=new StreamReader(response.GetResponseStream(),Encoding.UTF8))
+                using(var response=(HttpWebResponse)request.GetResponse())
                 {
-                    var b=new StringBuilder(); var chars=new char[2048]; int count;
-                    while((count=reader.Read(chars,0,chars.Length))>0)
-                    { b.Append(chars,0,count); if(b.Length>1024*1024) throw new InvalidDataException(); }
-                    return CountrySnapshot.Parse(b.ToString());
+                    if(response.StatusCode!=HttpStatusCode.OK || response.ContentLength>1024*1024) throw new InvalidDataException();
+                    using(var reader=new StreamReader(response.GetResponseStream(),Encoding.UTF8))
+                    {
+                        var b=new StringBuilder(); var chars=new char[2048]; int count;
+                        while((count=reader.Read(chars,0,chars.Length))>0)
+                        { b.Append(chars,0,count); if(b.Length>1024*1024) throw new InvalidDataException(); }
+                        return CountrySnapshot.Parse(b.ToString());
+                    }
                 }
+            }
+            catch(WebException we)
+            {
+                if(we.Response!=null) { try { we.Response.Close(); } catch { } }
+                throw;
             }
         }
         public void Dispose() { lock(gate) { disposed=true; snapshot=null; } }

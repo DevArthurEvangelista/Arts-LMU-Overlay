@@ -69,15 +69,23 @@ namespace Arthur.LmuOverlay
         {
             var request=(HttpWebRequest)WebRequest.Create(Endpoint);request.Method="GET";request.Proxy=null;
             request.AllowAutoRedirect=false;request.UseDefaultCredentials=false;request.Timeout=request.ReadWriteTimeout=900;
-            using(var response=(HttpWebResponse)request.GetResponse())
+            try
             {
-                if(response.StatusCode!=HttpStatusCode.OK || response.ContentLength>1024*1024) return 0;
-                using(var r=new StreamReader(response.GetResponseStream(),Encoding.UTF8))
+                using(var response=(HttpWebResponse)request.GetResponse())
                 {
-                    var data=new StringBuilder();var chars=new char[4096];int n;
-                    while((n=r.Read(chars,0,chars.Length))>0) { data.Append(chars,0,n);if(data.Length>1024*1024) return 0; }
-                    return GarageRange.Parse(data.ToString());
+                    if(response.StatusCode!=HttpStatusCode.OK || response.ContentLength>1024*1024) return 0;
+                    using(var r=new StreamReader(response.GetResponseStream(),Encoding.UTF8))
+                    {
+                        var data=new StringBuilder();var chars=new char[4096];int n;
+                        while((n=r.Read(chars,0,chars.Length))>0) { data.Append(chars,0,n);if(data.Length>1024*1024) return 0; }
+                        return GarageRange.Parse(data.ToString());
+                    }
                 }
+            }
+            catch(WebException we)
+            {
+                if(we.Response!=null) { try { we.Response.Close(); } catch { } }
+                throw;
             }
         }
         public void Dispose() { lock(gate) { disposed=true;value=0; } }

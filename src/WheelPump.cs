@@ -25,6 +25,7 @@ namespace Arthur.LmuOverlay
         readonly Action<string,Exception> log;
         readonly AutoResetEvent wake=new AutoResetEvent(false);
         readonly List<WheelAxis> empty=new List<WheelAxis>();
+        readonly List<WheelButton> emptyButtons=new List<WheelButton>();
         Thread worker;
         WheelSnapshot latest=new WheelSnapshot(new List<WheelAxis>(),-100);
         int stopping,refresh;
@@ -45,7 +46,7 @@ namespace Arthur.LmuOverlay
             return now-snapshot.ReadAt<=.3 ? snapshot.Axes : empty;
         }
         public List<WheelButton> ReadButtons(double now)
-        { var snapshot=Interlocked.CompareExchange(ref latest,null,null);return now-snapshot.ReadAt<=.3?snapshot.Buttons:new List<WheelButton>(); }
+        { var snapshot=Interlocked.CompareExchange(ref latest,null,null);return now-snapshot.ReadAt<=.3?snapshot.Buttons:emptyButtons; }
         public void Refresh() { Interlocked.Exchange(ref refresh,1);try { wake.Set(); } catch(ObjectDisposedException) { } }
         void Run()
         {
@@ -55,7 +56,7 @@ namespace Arthur.LmuOverlay
                 {
                     if(Interlocked.Exchange(ref refresh,0)!=0) reader.Refresh();
                     var axes=reader.Read(owner,clock());
-                    Interlocked.Exchange(ref latest,new WheelSnapshot(axes,clock()){Buttons=reader is IWheelButtonReader?((IWheelButtonReader)reader).Buttons:new List<WheelButton>()});
+                    Interlocked.Exchange(ref latest,new WheelSnapshot(axes,clock()){Buttons=reader is IWheelButtonReader?((IWheelButtonReader)reader).Buttons:emptyButtons});
                     wake.WaitOne(8);
                 }
             }

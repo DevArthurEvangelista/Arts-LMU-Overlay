@@ -50,7 +50,7 @@ namespace Arthur.LmuOverlay
    var result=new SectorAdmission();int count=0;bool eac=false;
    foreach(var p in Process.GetProcesses())using(p)try{string name=p.ProcessName;if(name.IndexOf("EasyAntiCheat",StringComparison.OrdinalIgnoreCase)>=0)eac=true;if(name.Equals("Le Mans Ultimate",StringComparison.OrdinalIgnoreCase)){count++;result.Pid=p.Id;result.Identity=p.Id+"/"+p.StartTime.ToUniversalTime().Ticks;}}catch(InvalidOperationException){}catch(System.ComponentModel.Win32Exception){eac=true;}
    if(eac){result.Reason="Easy Anti-Cheat detectado ou processos não verificáveis. Retorno desativado.";return result;}if(count!=1){result.Reason="Abra somente uma instância do LMU em treino offline.";return result;}
-   try{var req=(HttpWebRequest)WebRequest.Create("http://127.0.0.1:6397/navigation/state");req.Proxy=null;req.AllowAutoRedirect=false;req.Timeout=req.ReadWriteTimeout=1600;req.UseDefaultCredentials=false;using(var response=(HttpWebResponse)req.GetResponse()){if(response.StatusCode!=HttpStatusCode.OK||response.ContentLength>131072)throw new InvalidDataException("Sessão indisponível.");using(var reader=new StreamReader(response.GetResponseStream(),Encoding.UTF8)){var chars=new char[131073];int n=0,k;while(n<chars.Length&&(k=reader.Read(chars,n,chars.Length-n))>0)n+=k;if(n==chars.Length)throw new InvalidDataException("Sessão excede limite.");result.Allowed=SectorProtocol.AllowsReset(new string(chars,0,n));}}result.Reason=result.Allowed?"Treino compatível.":"Exige treino offline e LMU build 14200 / Steam 25661166.";}catch(Exception e){result.Transient=e is WebException||e is IOException;result.Reason="Não foi possível confirmar o treino: "+e.Message;}return result;
+   try{var req=(HttpWebRequest)WebRequest.Create("http://127.0.0.1:6397/navigation/state");req.Proxy=null;req.AllowAutoRedirect=false;req.Timeout=req.ReadWriteTimeout=1600;req.UseDefaultCredentials=false;using(var response=(HttpWebResponse)req.GetResponse()){if(response.StatusCode!=HttpStatusCode.OK||response.ContentLength>131072)throw new InvalidDataException("Sessão indisponível.");using(var reader=new StreamReader(response.GetResponseStream(),Encoding.UTF8)){var chars=new char[131073];int n=0,k;while(n<chars.Length&&(k=reader.Read(chars,n,chars.Length-n))>0)n+=k;if(n==chars.Length)throw new InvalidDataException("Sessão excede limite.");result.Allowed=SectorProtocol.AllowsReset(new string(chars,0,n));}}result.Reason=result.Allowed?"Treino compatível.":"Exige treino offline e LMU build 14200 / Steam 25661166.";}catch(Exception e){var we=e as WebException;if(we!=null&&we.Response!=null){try{we.Response.Close();}catch{}}result.Transient=e is WebException||e is IOException;result.Reason="Não foi possível confirmar o treino: "+e.Message;}return result;
   }
  }
  public interface ISectorChild:IDisposable {bool Exited{get;}int ExitCode{get;}}
@@ -64,6 +64,7 @@ namespace Arthur.LmuOverlay
    object gate=new object();string path=Path.Combine(session,"listener.log");DataReceivedEventHandler read=delegate(object sender,DataReceivedEventArgs e){if(e.Data==null)return;try{lock(gate){if(!File.Exists(path)||new FileInfo(path).Length<4194304)File.AppendAllText(path,e.Data+Environment.NewLine,Encoding.UTF8);}}catch(IOException){}catch(UnauthorizedAccessException){}};p.OutputDataReceived+=read;p.ErrorDataReceived+=read;
    try{p.Start();p.BeginOutputReadLine();p.BeginErrorReadLine();return new SectorChild(p);}catch{p.Dispose();throw;}
   }
+  public void ForceKill(){try{if(!process.HasExited)process.Kill();}catch{}}
   public void Dispose(){process.Dispose();}
  }
  public sealed class SectorEngine:IDisposable
@@ -84,24 +85,30 @@ namespace Arthur.LmuOverlay
   public bool Start(){return Start("");}
   public bool Start(string expectedIdentity){lock(gate){if(busy!=0||disposed!=0)return false;busy=1;stop=0;Publish("checking","Verificando treino e componentes…");new Thread(()=>Run(expectedIdentity)){IsBackground=true,Name="Arts Sector supervisor"}.Start();return true;}}
   public void RequestStop(){Interlocked.Exchange(ref stop,1);Interlocked.Exchange(ref pendingCommand,null);}
-  static void Touch(string path){using(var f=new FileStream(path,FileMode.Create,FileAccess.Write,FileShare.ReadWrite)){}}
+  static void Touch(string path){try{using(var f=new FileStream(path,FileMode.Create,FileAccess.Write,FileShare.ReadWrite|FileShare.Delete)){}}catch(IOException){}catch(UnauthorizedAccessException){}}
+  static void WaitOrKill(ISectorChild child,int maxMs)
+  {
+   DateTime deadline=DateTime.UtcNow.AddMilliseconds(maxMs);
+   while(!child.Exited&&DateTime.UtcNow<deadline)Thread.Sleep(100);
+   if(!child.Exited){var sc=child as SectorChild;if(sc!=null)sc.ForceKill();}
+  }
   void Run(string expectedIdentity)
   {
    ISectorChild child=null;string dir="",reason="";bool failed=false;int sequence=-1,restores=0;var statusReader=new SectorStatusReader();
    try{
     var first=access();if(!first.Allowed)throw new InvalidOperationException(first.Reason);if(!string.IsNullOrEmpty(expectedIdentity)&&first.Identity!=expectedIdentity)throw new InvalidOperationException("Jogo reiniciado. Conecte novamente.");if(Volatile.Read(ref stop)!=0)return;string root=prepare();var check=access();if(!check.Allowed||check.Identity!=first.Identity)throw new InvalidOperationException(check.Allowed?"Jogo reiniciado. Conecte novamente.":check.Reason);if(Volatile.Read(ref stop)!=0)return;
-    dir=Path.Combine(sessions,Guid.NewGuid().ToString("N"));Directory.CreateDirectory(dir);Touch(Path.Combine(dir,"heartbeat"));child=launch(root,dir,check.Pid);Publish("waiting","");DateTime next=DateTime.UtcNow.AddSeconds(1);
-    while(!child.Exited){Touch(Path.Combine(dir,"heartbeat"));if(Volatile.Read(ref stop)==0&&(DateTime.UtcNow>=next||Interlocked.CompareExchange(ref pendingCommand,null,null)!=null)){next=DateTime.UtcNow.AddSeconds(1);check=access();if(!check.Allowed||check.Identity!=first.Identity){reason=check.Allowed?"Jogo reiniciado. Conecte novamente.":check.Reason;failed=true;RequestStop();}}
-     if(Volatile.Read(ref stop)!=0){Touch(Path.Combine(dir,"stop"));Publish("stopping","Desconectando com segurança…");}
-     else{string path=Path.Combine(dir,"status.json");var fresh=statusReader.Read(path,DateTime.UtcNow);if(fresh!=null){if(fresh.Sequence>sequence){sequence=fresh.Sequence;Interlocked.Exchange(ref state,fresh);if(fresh.Restores>restores){var notify=Restored;if(notify!=null)notify();}restores=fresh.Restores;if(fresh.Phase=="error"){reason=fresh.Message;failed=true;RequestStop();}}}
+    dir=Path.Combine(sessions,Guid.NewGuid().ToString("N"));Directory.CreateDirectory(dir);Touch(Path.Combine(dir,"heartbeat"));child=launch(root,dir,check.Pid);Publish("waiting","");DateTime next=DateTime.UtcNow.AddSeconds(1),nextHeartbeat=DateTime.UtcNow.AddMilliseconds(250);DateTime? stopSince=null;
+    while(!child.Exited){DateTime nowUtc=DateTime.UtcNow;if(nowUtc>=nextHeartbeat){nextHeartbeat=nowUtc.AddMilliseconds(250);Touch(Path.Combine(dir,"heartbeat"));}if(Volatile.Read(ref stop)==0&&(nowUtc>=next||Interlocked.CompareExchange(ref pendingCommand,null,null)!=null)){next=nowUtc.AddSeconds(1);check=access();if(!check.Allowed||check.Identity!=first.Identity){reason=check.Allowed?"Jogo reiniciado. Conecte novamente.":check.Reason;failed=true;RequestStop();}}
+     if(Volatile.Read(ref stop)!=0){if(!stopSince.HasValue){stopSince=nowUtc;Touch(Path.Combine(dir,"stop"));Publish("stopping","Desconectando com segurança…");}else if((nowUtc-stopSince.Value).TotalSeconds>=5){var sc=child as SectorChild;if(sc!=null)sc.ForceKill();break;}}
+     else{string path=Path.Combine(dir,"status.json");var fresh=statusReader.Read(path,nowUtc);if(fresh!=null){if(fresh.Sequence>sequence){sequence=fresh.Sequence;Interlocked.Exchange(ref state,fresh);if(fresh.Restores>restores){var notify=Restored;if(notify!=null)notify();}restores=fresh.Restores;if(fresh.Phase=="error"){reason=fresh.Message;failed=true;RequestStop();}}
       var command=Interlocked.Exchange(ref pendingCommand,null);
-      if(fresh!=null&&command!=null&&Volatile.Read(ref stop)==0&&command.Valid(State,SectorButtonCommand.Now)&&ForegroundCheck(first.Pid))
+      if(command!=null&&Volatile.Read(ref stop)==0&&command.Valid(State,SectorButtonCommand.Now)&&ForegroundCheck(first.Pid))
        try{SectorButtonCommand.Write(dir,command);}catch(IOException e){if(log!=null)log("Comando do volante não enviado",e);}catch(UnauthorizedAccessException e){if(log!=null)log("Comando do volante não enviado",e);}
-     }Thread.Sleep(40);
-    }if(child.ExitCode!=0){failed=true;if(reason.Length==0)reason="Sector não conectou. Consulte listener.log em Diagnósticos.";}
-   }catch(Exception e){failed=true;reason=e.Message;if(log!=null)log("Sector: "+dir,e);if(child!=null){try{Touch(Path.Combine(dir,"stop"));}catch(IOException){}catch(UnauthorizedAccessException){}Publish("stopping","Aguardando desconexão do Sector…");while(!child.Exited)Thread.Sleep(250);}}
+     }}Thread.Sleep(40);
+    }if(child.Exited&&child.ExitCode!=0){failed=true;if(reason.Length==0)reason="Sector não conectou. Consulte listener.log em Diagnósticos.";}
+   }catch(Exception e){failed=true;reason=e.Message;if(log!=null)log("Sector: "+dir,e);if(child!=null){Touch(Path.Combine(dir,"stop"));Publish("stopping","Aguardando desconexão do Sector…");WaitOrKill(child,5000);}}
    finally{Interlocked.Exchange(ref pendingCommand,null);if(child!=null)child.Dispose();Publish(failed?"error":"off",failed?reason:"Desconectado. O ponto salvo foi descartado.");Interlocked.Exchange(ref busy,0);}
   }
-  public void Dispose(){Interlocked.Exchange(ref disposed,1);RequestStop();}
+  public void Dispose(){lock(gate){Interlocked.Exchange(ref disposed,1);RequestStop();}}
  }
 }

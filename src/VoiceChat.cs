@@ -13,73 +13,133 @@ namespace Arthur.LmuOverlay
 {
     internal sealed class VoiceDictation : IDisposable
     {
+        readonly object gate = new object();
         WaveInEvent input;
         WaveFileWriter writer;
+        Process activeProcess;
         string recordingPath;
         bool disposed, processing;
         public event Action<string> Completed;
         public event Action<string> Error;
-        public bool Recording { get { return input != null; } }
-        public bool Available { get { return !disposed; } }
-        public string ExecutablePath, ModelPath, Language = "en";
+        public bool Recording { get { lock (gate) return input != null; } }
+        public bool Available { get { lock (gate) return !disposed; } }
+        public string ExecutablePath, ModelPath, Language = VoiceMode.En;
         public int Microphone = -1;
         bool sendOnStop;
+        string activeModelPath = "", activeMode = VoiceMode.En;
 
         public static string[] Microphones()
         {
-            var result = new string[WaveIn.DeviceCount + 1];
+            int count = WaveIn.DeviceCount;
+            var result = new string[count + 1];
             result[0] = "Padrão do Windows";
-            for (int i = 0; i < WaveIn.DeviceCount; i++)
+            for (int i = 0; i < count; i++)
                 result[i + 1] = WaveIn.GetCapabilities(i).ProductName;
             return result;
         }
 
         public bool Start()
         {
-            if (disposed || Recording || processing) return false;
-            if (!File.Exists(ExecutablePath) || !File.Exists(ModelPath))
+            string mode, resolvedModel, execPath;
+            int mic;
+            lock (gate)
+            {
+                if (disposed || input != null || processing) return false;
+                mode = VoiceMode.Normalize(Language);
+                resolvedModel = VoiceMode.ResolveModelPath(ModelPath, mode);
+                execPath = ExecutablePath;
+                mic = Microphone;
+            }
+            if (!File.Exists(execPath) || !File.Exists(resolvedModel))
             {
                 Fail("Escolha whisper-cli.exe e o arquivo do modelo Whisper.");
                 return false;
             }
-            if (Microphone < -1 || Microphone >= WaveIn.DeviceCount)
+            if (VoiceMode.RequiresMultilingual(mode) && VoiceMode.IsEnglishOnlyModel(resolvedModel))
+            {
+                Fail("Modelo somente inglês (" + Path.GetFileName(resolvedModel) + "). Baixe o modelo multilíngue (ggml-small.bin) na aba Chat por Voz.");
+                return false;
+            }
+            int devCount = WaveIn.DeviceCount;
+            if (devCount <= 0)
+            {
+                Fail("Nenhum microfone encontrado no Windows.");
+                return false;
+            }
+            if (mic < -1 || mic >= devCount)
             {
                 Fail("Microfone indisponível. Selecione outro.");
                 return false;
             }
+            string wavPath = Path.Combine(Path.GetTempPath(), "arts-voice-" + Guid.NewGuid().ToString("N") + ".wav");
+            WaveInEvent wave = null;
+            WaveFileWriter wavWriter = null;
             try
             {
-                recordingPath = Path.Combine(Path.GetTempPath(), "arts-voice-" + Guid.NewGuid().ToString("N") + ".wav");
-                var wave = new WaveInEvent { DeviceNumber = Microphone, WaveFormat = new WaveFormat(16000, 16, 1), BufferMilliseconds = 100 };
-                writer = new WaveFileWriter(recordingPath, wave.WaveFormat);
+                wave = new WaveInEvent { DeviceNumber = mic, WaveFormat = new WaveFormat(16000, 16, 1), BufferMilliseconds = 100 };
+                wavWriter = new WaveFileWriter(wavPath, wave.WaveFormat);
                 wave.DataAvailable += delegate(object s, WaveInEventArgs e)
                 {
-                    try { if (writer != null) writer.Write(e.Buffer, 0, e.BytesRecorded); }
+                    try
+                    {
+                        lock (gate)
+                        {
+                            if (writer != null) writer.Write(e.Buffer, 0, e.BytesRecorded);
+                        }
+                    }
                     catch (Exception ex) { Fail(ex.Message); }
                 };
                 wave.RecordingStopped += delegate(object s, StoppedEventArgs e)
                 {
-                    if (input == wave) input = null;
-                    wave.Dispose();
-                    if (writer != null) { writer.Dispose(); writer = null; }
-                    string path = recordingPath;
-                    recordingPath = null;
+                    string path;
+                    bool shouldSend;
+                    string runModel, runMode;
+                    lock (gate)
+                    {
+                        if (input == wave) input = null;
+                        if (writer != null) { try { writer.Dispose(); } catch { } writer = null; }
+                        path = recordingPath;
+                        recordingPath = null;
+                        shouldSend = sendOnStop && !disposed && e.Exception == null;
+                        runModel = activeModelPath;
+                        runMode = activeMode;
+                        if (shouldSend) processing = true;
+                    }
+                    try { wave.Dispose(); } catch { }
                     if (e.Exception != null) { Delete(path); Fail(e.Exception.Message); return; }
-                    if (!sendOnStop) { Delete(path); return; }
-                    processing = true;
-                    ThreadPool.QueueUserWorkItem(_ => Transcribe(path));
+                    if (!shouldSend) { Delete(path); return; }
+                    ThreadPool.QueueUserWorkItem(_ => Transcribe(path, runModel, runMode));
                 };
-                input = wave;
-                sendOnStop = false;
+                lock (gate)
+                {
+                    if (disposed || input != null || processing)
+                    {
+                        wavWriter.Dispose();
+                        wave.Dispose();
+                        Delete(wavPath);
+                        return false;
+                    }
+                    activeModelPath = resolvedModel;
+                    activeMode = mode;
+                    recordingPath = wavPath;
+                    writer = wavWriter;
+                    input = wave;
+                    sendOnStop = false;
+                }
                 wave.StartRecording();
                 return true;
             }
             catch (Exception e)
             {
-                if (input != null) { input.Dispose(); input = null; }
-                if (writer != null) { writer.Dispose(); writer = null; }
-                Delete(recordingPath);
-                recordingPath = null;
+                lock (gate)
+                {
+                    if (input == wave) input = null;
+                    if (writer == wavWriter) writer = null;
+                    if (recordingPath == wavPath) recordingPath = null;
+                }
+                if (wave != null) try { wave.Dispose(); } catch { }
+                if (wavWriter != null) try { wavWriter.Dispose(); } catch { }
+                Delete(wavPath);
                 Fail(e.Message);
                 return false;
             }
@@ -87,18 +147,50 @@ namespace Arthur.LmuOverlay
 
         public void Stop()
         {
-            if (input == null) return;
-            sendOnStop = true;
-            try { input.StopRecording(); }
-            catch (Exception e) { sendOnStop = false; Fail(e.Message); }
+            WaveInEvent wave;
+            lock (gate)
+            {
+                wave = input;
+                if (wave == null) return;
+                sendOnStop = true;
+            }
+            try { wave.StopRecording(); }
+            catch (Exception e) { ForceAbortRecording(wave); Fail(e.Message); }
         }
 
         public void Cancel()
         {
-            if (input == null) return;
-            sendOnStop = false;
-            try { input.StopRecording(); }
-            catch (Exception e) { Fail(e.Message); }
+            WaveInEvent wave;
+            Process proc;
+            lock (gate)
+            {
+                wave = input;
+                proc = activeProcess;
+                sendOnStop = false;
+            }
+            if (proc != null)
+            {
+                try { if (!proc.HasExited) proc.Kill(); } catch { }
+            }
+            if (wave == null) return;
+            try { wave.StopRecording(); }
+            catch (Exception e) { ForceAbortRecording(wave); Fail(e.Message); }
+        }
+
+        void ForceAbortRecording(WaveInEvent wave)
+        {
+            string path = null;
+            WaveFileWriter w = null;
+            lock (gate)
+            {
+                sendOnStop = false;
+                if (input == wave) input = null;
+                w = writer; writer = null;
+                path = recordingPath; recordingPath = null;
+            }
+            if (wave != null) try { wave.Dispose(); } catch { }
+            if (w != null) try { w.Dispose(); } catch { }
+            Delete(path);
         }
 
         static void Delete(string path)
@@ -115,48 +207,295 @@ namespace Arthur.LmuOverlay
 
         static string Quote(string v) { return "\"" + v.Replace("\"", "") + "\""; }
 
-        void Transcribe(string path)
+        void Transcribe(string path, string modelPath, string mode)
         {
             string prefix = Path.ChangeExtension(path, null);
             string output = prefix + ".txt";
             try
             {
                 if (new FileInfo(path).Length < 3200) throw new InvalidDataException("Áudio curto demais.");
+                string execPath;
+                lock (gate)
+                {
+                    if (disposed) return;
+                    execPath = ExecutablePath;
+                }
                 var info = new ProcessStartInfo
                 {
-                    FileName = ExecutablePath,
-                    Arguments = "-m " + Quote(ModelPath) + " -f " + Quote(path) + " -l " + (Language == "pt" ? "pt" : "en") + " -otxt -of " + Quote(prefix) + " -np",
-                    WorkingDirectory = Path.GetDirectoryName(ExecutablePath),
+                    FileName = execPath,
+                    Arguments = VoiceMode.BuildWhisperArguments(modelPath, path, prefix, mode),
+                    WorkingDirectory = Path.GetDirectoryName(execPath),
                     UseShellExecute = false,
                     CreateNoWindow = true
                 };
                 using (var p = Process.Start(info))
                 {
                     if (p == null) throw new IOException("Não foi possível iniciar o Whisper.");
-                    if (!p.WaitForExit(90000))
+                    lock (gate)
                     {
-                        p.Kill();
-                        p.WaitForExit();
-                        throw new TimeoutException("Transcrição demorou mais de 90 segundos.");
+                        if (disposed) { try { if (!p.HasExited) p.Kill(); } catch { } return; }
+                        activeProcess = p;
                     }
-                    if (p.ExitCode != 0) throw new IOException("Whisper encerrou com código " + p.ExitCode + ".");
+                    try
+                    {
+                        if (!p.WaitForExit(90000))
+                        {
+                            try { p.Kill(); } catch { }
+                            try { p.WaitForExit(2000); } catch { }
+                            throw new TimeoutException("Transcrição demorou mais de 90 segundos.");
+                        }
+                        bool wasDisposed;
+                        lock (gate) wasDisposed = disposed;
+                        if (wasDisposed) return;
+                        if (p.ExitCode != 0) throw new IOException("Whisper encerrou com código " + p.ExitCode + ".");
+                    }
+                    finally { lock (gate) if (activeProcess == p) activeProcess = null; }
                 }
-                string text = File.ReadAllText(output, Encoding.UTF8).Trim();
+                string rawText = File.Exists(output) ? File.ReadAllText(output, Encoding.UTF8) : "";
+                string text = VoiceTranscriptFilter.Clean(rawText);
+                bool isDisposed;
+                lock (gate) isDisposed = disposed;
                 var handler = Completed;
-                if (handler != null && !disposed) handler(text);
+                if (handler != null && !isDisposed) handler(text);
             }
-            catch (Exception e) { if (!disposed) Fail(e.Message); }
-            finally { processing = false; Delete(path); Delete(output); }
+            catch (Exception e)
+            {
+                bool isDisposed;
+                lock (gate) isDisposed = disposed;
+                if (!isDisposed) Fail(e.Message);
+            }
+            finally
+            {
+                lock (gate) processing = false;
+                Delete(path);
+                Delete(output);
+            }
         }
 
-        public void Dispose() { disposed = true; Cancel(); }
+        public void Dispose()
+        {
+            lock (gate) disposed = true;
+            Cancel();
+        }
+    }
+
+    public static class VoiceMode
+    {
+        public const string PtToEn = "pt-en";
+        public const string Pt = "pt";
+        public const string En = "en";
+        public const double QuickTapMaxSeconds = 0.35;
+        public const string MultilingualModelFileName = "ggml-small.bin";
+        public const string MultilingualModelUrl = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin";
+
+        public static string Normalize(string value)
+        {
+            if (string.Equals(value, PtToEn, StringComparison.OrdinalIgnoreCase)) return PtToEn;
+            if (string.Equals(value, Pt, StringComparison.OrdinalIgnoreCase)) return Pt;
+            return En;
+        }
+
+        public static string Next(string current)
+        {
+            string norm = Normalize(current);
+            if (norm == PtToEn) return Pt;
+            if (norm == Pt) return En;
+            return PtToEn;
+        }
+
+        public static string ShortBadge(string mode)
+        {
+            string norm = Normalize(mode);
+            if (norm == PtToEn) return "PT → EN";
+            if (norm == Pt) return "PT → PT";
+            return "EN → EN";
+        }
+
+        public static string HintText(string mode)
+        {
+            string norm = Normalize(mode);
+            if (norm == PtToEn) return "Fale em Português → traduzido para Inglês no chat";
+            if (norm == Pt) return "Fale em Português → enviado em Português no chat";
+            return "Fale em Inglês → enviado em Inglês no chat";
+        }
+
+        public static bool RequiresMultilingual(string mode)
+        {
+            string norm = Normalize(mode);
+            return norm == Pt || norm == PtToEn;
+        }
+
+        public static bool IsEnglishOnlyModel(string modelPath)
+        {
+            if (string.IsNullOrWhiteSpace(modelPath)) return false;
+            string file = Path.GetFileName(modelPath).ToLowerInvariant();
+            return file.EndsWith(".en.bin") || file.Contains(".en-");
+        }
+
+        public static string ResolveModelPath(string configuredPath, string mode)
+        {
+            if (string.IsNullOrWhiteSpace(configuredPath)) return "";
+            string dir = Path.GetDirectoryName(configuredPath);
+            if (!string.IsNullOrEmpty(dir))
+            {
+                string multi = Path.Combine(dir, MultilingualModelFileName);
+                if (File.Exists(multi) && (RequiresMultilingual(mode) && IsEnglishOnlyModel(configuredPath) || !File.Exists(configuredPath)))
+                    return multi;
+            }
+            return configuredPath;
+        }
+
+        static string Quote(string v) { return "\"" + (v ?? "").Replace("\"", "") + "\""; }
+
+        public static string BuildWhisperArguments(string modelPath, string wavPath, string outputPrefix, string mode)
+        {
+            string norm = Normalize(mode);
+            string lang = norm == En ? "en" : "pt";
+            string translate = norm == PtToEn ? " -tr" : "";
+            return "-m " + Quote(modelPath) + " -f " + Quote(wavPath) + " -l " + lang + translate + " -otxt -of " + Quote(outputPrefix) + " -np";
+        }
+    }
+
+    public static class VoiceTranscriptFilter
+    {
+        static readonly string[] NonSpeechTags =
+        {
+            "blank_audio", "blank audio", "blank-audio", "blankaudio",
+            "audio em branco", "áudio em branco", "audio vazio", "áudio vazio",
+            "no_speech", "no speech", "sem fala", "sem voz", "voz nao encontrada", "voz não encontrada",
+            "silence", "silencio", "silêncio", "quiet",
+            "inaudible", "inaudivel", "inaudível", "unintelligible",
+            "music", "musica", "música", "singing",
+            "noise", "ruido", "ruído", "static", "chiado",
+            "wind", "vento", "engine", "motor",
+            "clicking", "click", "breathing", "respiração", "respiracao", "sigh", "cough", "coughing"
+        };
+
+        static bool IsNonSpeechToken(string inner, bool allowSubstring)
+        {
+            if (string.IsNullOrWhiteSpace(inner)) return true;
+            string norm = NormalizeToken(inner);
+            if (norm.Length == 0) return true;
+            for (int i = 0; i < NonSpeechTags.Length; i++)
+            {
+                string tag = NonSpeechTags[i];
+                if (norm == tag) return true;
+                if (allowSubstring
+                    && (tag.Contains("blank") || tag.Contains("branco") || tag.Contains("vazio") || tag.Contains("silenc") || tag.Contains("silênc") || tag.Contains("inaud") || tag.Contains("speech") || tag.Contains("fala"))
+                    && norm.Contains(tag))
+                    return true;
+            }
+            return false;
+        }
+
+        static string NormalizeToken(string value)
+        {
+            if (string.IsNullOrEmpty(value)) return "";
+            var sb = new StringBuilder(value.Length);
+            bool prevSpace = true;
+            for (int i = 0; i < value.Length; i++)
+            {
+                char c = char.ToLowerInvariant(value[i]);
+                if (c == '_' || c == '-' || c == ' ')
+                {
+                    if (!prevSpace) { sb.Append(' '); prevSpace = true; }
+                }
+                else if (char.IsLetterOrDigit(c))
+                {
+                    sb.Append(c);
+                    prevSpace = false;
+                }
+            }
+            return sb.ToString().Trim();
+        }
+
+        static string StripEnclosedNonSpeech(string input, char open, char close)
+        {
+            int idx = 0;
+            var sb = new StringBuilder(input.Length);
+            while (idx < input.Length)
+            {
+                int start = input.IndexOf(open, idx);
+                if (start < 0)
+                {
+                    sb.Append(input, idx, input.Length - idx);
+                    break;
+                }
+                int end = input.IndexOf(close, start + 1);
+                if (end < 0)
+                {
+                    sb.Append(input, idx, input.Length - idx);
+                    break;
+                }
+                sb.Append(input, idx, start - idx);
+                string inside = input.Substring(start + 1, end - start - 1);
+                if (!IsNonSpeechToken(inside, true))
+                    sb.Append(input, start, end - start + 1);
+                else
+                    sb.Append(' ');
+                idx = end + 1;
+            }
+            return sb.ToString();
+        }
+
+        public static string Clean(string raw)
+        {
+            if (string.IsNullOrEmpty(raw)) return "";
+            string s = raw.Replace('\r', ' ').Replace('\n', ' ').Trim();
+            if (s.Length == 0) return "";
+
+            s = StripEnclosedNonSpeech(s, '[', ']');
+            s = StripEnclosedNonSpeech(s, '(', ')');
+            s = StripEnclosedNonSpeech(s, '*', '*');
+
+            // Collapse multiple regular spaces without touching control characters such as '\t'
+            var collapsed = new StringBuilder(s.Length);
+            bool lastSpace = false;
+            for (int i = 0; i < s.Length; i++)
+            {
+                char c = s[i];
+                if (c == ' ')
+                {
+                    if (!lastSpace && collapsed.Length > 0) collapsed.Append(' ');
+                    lastSpace = true;
+                }
+                else
+                {
+                    collapsed.Append(c);
+                    lastSpace = false;
+                }
+            }
+            string candidate = collapsed.ToString().Trim();
+            if (candidate.Length == 0) return "";
+
+            // Reject bare "blank audio", "BLANK_AUDIO", "áudio em branco", "silêncio", etc.
+            // Exact match only so real sentences like "Silêncio no rádio" are preserved.
+            if (IsNonSpeechToken(candidate, false)) return "";
+
+            // Reject punctuation-only artifacts such as "..." or "-"
+            bool hasAlnumOrControl = false;
+            for (int i = 0; i < candidate.Length; i++)
+            {
+                if (char.IsLetterOrDigit(candidate[i]) || char.IsControl(candidate[i]))
+                {
+                    hasAlnumOrControl = true;
+                    break;
+                }
+            }
+            return hasAlnumOrControl ? candidate : "";
+        }
+
+        public static bool IsBlankAudio(string raw)
+        {
+            return Clean(raw).Length == 0;
+        }
     }
 
     internal static class VoiceChatDelivery
     {
         public static async Task<bool> Send(string message, bool paste, Func<bool> focused, Action<string> copy, Func<char, int> map, Action<ushort, bool, bool> key, Func<int, Task> delay, Action<string> stage)
         {
-            message = (message ?? "").Replace('\r', ' ').Replace('\n', ' ').Trim();
+            message = VoiceTranscriptFilter.Clean(message);
             if (message.Length == 0 || message.Length > 180)
             {
                 stage("Frase vazia ou acima de 180 caracteres");

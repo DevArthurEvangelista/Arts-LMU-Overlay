@@ -12,41 +12,51 @@ namespace Arthur.LmuOverlay
 {
     public static class Theme
     {
-        public static readonly Color Background = ColorTranslator.FromHtml("#0C121B");
-        public static readonly Color Surface = ColorTranslator.FromHtml("#182230");
-        public static readonly Color Grid = ColorTranslator.FromHtml("#2C3D50");
-        // Critical values stay close to white; metadata remains visibly separated
-        // from the translucent game background without competing with the data.
-        public static readonly Color Text = ColorTranslator.FromHtml("#FFFFFF");
-        public static readonly Color Muted = ColorTranslator.FromHtml("#C5CFDD");
-        public static readonly Color Throttle = ColorTranslator.FromHtml("#38E58C");
-        public static readonly Color Brake = ColorTranslator.FromHtml("#FF5368");
-        public static readonly Color Rpm = ColorTranslator.FromHtml("#89B9FF");
-        public static readonly Color Fuel = ColorTranslator.FromHtml("#F4C56B");
-        public static readonly Color Player = ColorTranslator.FromHtml("#1D3E6C");
-        public static readonly Color TyreSoft = ColorTranslator.FromHtml("#AAAAAA");
+        // WEC Broadcast / Le Mans Pitwall — Deep Carbon Obsidian + Endurance Amber
+        public static readonly Color Background = ColorTranslator.FromHtml("#0B0C0F");
+        public static readonly Color Sidebar = ColorTranslator.FromHtml("#0E1015");
+        public static readonly Color Surface = ColorTranslator.FromHtml("#14171E");
+        public static readonly Color SurfaceRaised = ColorTranslator.FromHtml("#1C202A");
+        public static readonly Color Grid = ColorTranslator.FromHtml("#282D38");
+        public static readonly Color Text = ColorTranslator.FromHtml("#F4F6F9");
+        public static readonly Color Muted = ColorTranslator.FromHtml("#9098A8");
+        public static readonly Color Accent = ColorTranslator.FromHtml("#FF7A18");
+        public static readonly Color AccentDim = ColorTranslator.FromHtml("#2E1A0C");
+        public static readonly Color Throttle = ColorTranslator.FromHtml("#1EE37A");
+        public static readonly Color Brake = ColorTranslator.FromHtml("#FF3B4E");
+        public static readonly Color Rpm = ColorTranslator.FromHtml("#FF7A18");
+        public static readonly Color Fuel = ColorTranslator.FromHtml("#F5B82E");
+        public static readonly Color Player = ColorTranslator.FromHtml("#2E1A0B");
+        public static readonly Color TyreSoft = ColorTranslator.FromHtml("#D8DDE6");
         public static readonly Color TyreMedium = ColorTranslator.FromHtml("#FFCC00");
-        public static readonly Color TyreHard = ColorTranslator.FromHtml("#EE2200");
-        public static readonly Color TyreWet = ColorTranslator.FromHtml("#00AAFF");
+        public static readonly Color TyreHard = ColorTranslator.FromHtml("#EE2828");
+        public static readonly Color TyreWet = ColorTranslator.FromHtml("#1AA7FF");
         public const string BodyFont = "Segoe UI", DataFont = "Consolas", DisplayFont = "Bahnschrift";
         public static Color ClassColor(string name)
         {
-            string s = name.ToUpperInvariant();
-            return s.Contains("HYPER") || s.Contains("LMH") || s.Contains("LMDH") ? Brake : s.Contains("LMP") ? Fuel : Throttle;
+            string s = (name ?? "").ToUpperInvariant();
+            if (s.Contains("HYPER") || s.Contains("LMH") || s.Contains("LMDH")) return ColorTranslator.FromHtml("#FF3B4E");
+            if (s.Contains("LMP3")) return ColorTranslator.FromHtml("#1FD8E6");
+            if (s.Contains("LMP")) return ColorTranslator.FromHtml("#2D9CFF");
+            return Accent;
         }
     }
     public sealed class ViewOptions
     {
         public int DeltaReference,DeltaOpacity,DeltaRange=2,DeltaThickness=16,WheelStyle;
+        public int BrakingOpacity=20;
+        public bool BrakingAutoHideIdle=false,BrakingShowPlayerRing=false;
+        public bool PedalsShowTelemetry=true,PedalsShowBars=true,PedalsShowWheel=true,PedalsShowGear=true;
+        public bool PedalsShowAbsTrace=true,PedalsCleanExpanded=true;
         public double HistorySeconds=PedalDesign.HistorySeconds, ShiftRpm, SteeringRange, WheelMaximumRotation, CarMaximumRotation;
         public int PedalOpacity=92, TableOpacity=92, SteeringGain=100;
         public bool PulseShift=true;
-        public bool OnlyMyClass=true;
+        public bool OnlyMyClass=false;
     }
     public sealed partial class Painter : IDisposable
     {
-        public const int PedalsWidth=760, PedalsHeight=280, TableWidth=900;
-        // Dense timing rows with larger data; only the player's class is drawn.
+        public const int PedalsWidth=760, PedalsHeight=280, TableWidth=800;
+        // Dense timing rows with larger data; player's class + TOP 3 of other classes.
         public const int StandingsRowHeight=32;
         // Runtime panels use explicit pixel typography, independent of the
         // panel's aspect ratio. Null keeps the export renderer's DPI scaling.
@@ -59,6 +69,9 @@ namespace Arthur.LmuOverlay
         readonly Stream brandStream;
         readonly ZipArchive brandArchive;
         readonly Dictionary<string,Image> brands=new Dictionary<string,Image>();
+        readonly Stream tyreStream;
+        readonly ZipArchive tyreArchive;
+        readonly Dictionary<string,Image> tyreIcons=new Dictionary<string,Image>();
         readonly Bitmap[] wheelArtworks=new Bitmap[WheelStyle.Count];
         public Painter()
         {
@@ -66,6 +79,8 @@ namespace Arthur.LmuOverlay
             if(flagStream!=null) flagArchive=new ZipArchive(flagStream,ZipArchiveMode.Read);
             brandStream=Assembly.GetExecutingAssembly().GetManifestResourceStream("CarLogos.zip");
             if(brandStream!=null) brandArchive=new ZipArchive(brandStream,ZipArchiveMode.Read);
+            tyreStream=Assembly.GetExecutingAssembly().GetManifestResourceStream("TyreIcons.zip");
+            if(tyreStream!=null) tyreArchive=new ZipArchive(tyreStream,ZipArchiveMode.Read);
         }
         Font Font(float size,bool bold,bool mono)
         {
@@ -89,13 +104,11 @@ namespace Arthur.LmuOverlay
         static Color Alpha(Color c,int alpha) { return Color.FromArgb(Math.Max(0,Math.Min(255,alpha)),c); }
         static GraphicsPath Rounded(float x,float y,float w,float h,float r)
         {
-            var p=new GraphicsPath(); float d=r*2;
-            p.AddArc(x,y,d,d,180,90); p.AddArc(x+w-d,y,d,d,270,90);
-            p.AddArc(x+w-d,y+h-d,d,d,0,90); p.AddArc(x,y+h-d,d,d,90,90); p.CloseFigure(); return p;
+            return PitGeometry.Rounded(x,y,w,h,r);
         }
         void Box(Graphics g,Color c,float x,float y,float w,float h,float radius=0)
         {
-            if(w<=0 || h<=0) return;
+            if(!Format.Finite(x) || !Format.Finite(y) || !Format.Finite(w) || !Format.Finite(h) || w<=0 || h<=0) return;
             if(radius<=0) g.FillRectangle(Brush(c),x,y,w,h);
             else using(var p=Rounded(x,y,w,h,Math.Min(radius,Math.Min(w,h)/2))) g.FillPath(Brush(c),p);
         }
@@ -103,19 +116,20 @@ namespace Arthur.LmuOverlay
         {
             if(string.IsNullOrEmpty(text)) return;
             float spacing=Math.Max(0,font.Size*letterSpacingEm),total=0;
-            for(int i=0;i<text.Length;i++) total+=g.MeasureString(text[i].ToString(),font,int.MaxValue,StringFormat.GenericTypographic).Width;
-            if(text.Length>1) total+=spacing*(text.Length-1);
-            float x=box.X;
-            if(sf.Alignment==StringAlignment.Center) x=box.X+(box.Width-total)/2;
-            else if(sf.Alignment==StringAlignment.Far) x=box.Right-total;
-            var one=new StringFormat(StringFormat.GenericTypographic) { Alignment=StringAlignment.Near,LineAlignment=StringAlignment.Center,Trimming=StringTrimming.None,FormatFlags=StringFormatFlags.NoWrap };
-            for(int i=0;i<text.Length;i++)
+            using(var one=new StringFormat(StringFormat.GenericTypographic) { Alignment=StringAlignment.Near,LineAlignment=StringAlignment.Center,Trimming=StringTrimming.None,FormatFlags=StringFormatFlags.NoWrap|StringFormatFlags.MeasureTrailingSpaces })
             {
-                string glyph=text[i].ToString();
-                g.DrawString(glyph,font,brush,new RectangleF(x,box.Y,Math.Max(1,box.Right-x),box.Height),one);
-                x+=g.MeasureString(glyph,font,int.MaxValue,StringFormat.GenericTypographic).Width+spacing;
+                for(int i=0;i<text.Length;i++) total+=g.MeasureString(text[i].ToString(),font,int.MaxValue,one).Width;
+                if(text.Length>1) total+=spacing*(text.Length-1);
+                float x=box.X;
+                if(sf.Alignment==StringAlignment.Center) x=box.X+(box.Width-total)/2;
+                else if(sf.Alignment==StringAlignment.Far) x=box.Right-total;
+                for(int i=0;i<text.Length;i++)
+                {
+                    string glyph=text[i].ToString();
+                    if(text[i]!=' ') g.DrawString(glyph,font,brush,new RectangleF(x,box.Y,Math.Max(1,box.Right-x),box.Height),one);
+                    x+=g.MeasureString(glyph,font,int.MaxValue,one).Width+spacing;
+                }
             }
-            one.Dispose();
         }
         void Text(Graphics g,string text,float x,float y,float w,float h,float size,Color c,bool bold=false,bool mono=false,StringAlignment align=StringAlignment.Near,float letterSpacingEm=0)
         {
@@ -137,8 +151,9 @@ namespace Arthur.LmuOverlay
                     float fit=Math.Min(1,Math.Max(1,box.Height-2)/font.GetHeight(g));
                     if(mono || letterSpacingEm>0)
                     {
-                        float width=g.MeasureString(text,font,int.MaxValue,StringFormat.GenericTypographic).Width;
-                        if(letterSpacingEm>0) width+=Math.Max(0,text.Length-1)*font.Size*letterSpacingEm;
+                        float width=letterSpacingEm>0
+                            ? g.MeasureString(text,font,int.MaxValue,StringFormat.GenericTypographic).Width+Math.Max(0,text.Length-1)*font.Size*letterSpacingEm
+                            : g.MeasureString(text,font,int.MaxValue,sf).Width*1.04f;
                         fit=Math.Min(fit,Math.Max(1,box.Width-2)/Math.Max(1,width));
                     }
                     if(fit<1) font=Font(Math.Max(4,(float)Math.Floor(font.Size*fit*4)/4),bold,mono);
@@ -154,18 +169,48 @@ namespace Arthur.LmuOverlay
         }
         void Line(Graphics g,Color c,float x1,float y1,float x2,float y2,float width=1)
         { using(var p=new Pen(c,width)) { p.StartCap=p.EndCap=LineCap.Round; g.DrawLine(p,x1,y1,x2,y2); } }
-        void Prepare(Graphics g) { g.SmoothingMode=SmoothingMode.AntiAlias; g.TextRenderingHint=TextRenderingHint.AntiAliasGridFit; }
+        void Prepare(Graphics g)
+        {
+            if(brushes.Count>=256) { foreach(var old in brushes.Values) old.Dispose(); brushes.Clear(); }
+            g.SmoothingMode=SmoothingMode.AntiAlias; g.TextRenderingHint=TextRenderingHint.AntiAliasGridFit;
+        }
+        int EffectiveOpacity(int fallback)
+        { return Appearance!=null && Appearance.Opacity>=0 ? Appearance.Opacity : fallback; }
         void Shell(Graphics g,int w,int h,int opacity,bool unlocked)
         {
-            using(var path=Rounded(.5f,.5f,w-1,h-1,22))
-            {
-                g.FillPath(Brush(Alpha(Theme.Background,(int)(255*opacity/100.0))),path);
-                using(var p=new Pen(unlocked ? Theme.Rpm : Alpha(Theme.Grid,185),unlocked ? 2 : 1)) g.DrawPath(p,path);
-            }
-            if(unlocked) for(int i=0;i<3;i++) Line(g,Theme.Rpm,w-7-i*5,h-6,w-6,h-7-i*5,2);
+            Shell(g,w,h,opacity,unlocked,Theme.Accent);
         }
-        public static int TableHeight(Frame f) { return TableHeight(f,true); }
-        public static int TableHeight(Frame f,bool onlyOwn) { var groups=RaceView.Build(f,true);return groups.Count==0 ? 180 : 118+groups.Sum(c=>c.Drivers.Count*StandingsRowHeight); }
+        void Shell(Graphics g,int w,int h,int opacity,bool unlocked,Color topAccent)
+        {
+            int a=(int)(255*opacity/100.0);
+            using(var path=PitGeometry.Chamfer(.5f,.5f,w-1,h-1,14f,6f))
+            {
+                g.FillPath(Brush(Alpha(Theme.Background,a)),path);
+                var st=g.Save();
+                g.SetClip(path,CombineMode.Intersect);
+                // Subtle top pitwall gloss sheen + solid WEC broadcast top accent bar
+                float sheenH=Math.Min(56,h);
+                if(sheenH>=2f)
+                {
+                    using(var sheen=new LinearGradientBrush(new PointF(0,0),new PointF(0,sheenH),Alpha(Color.White,(int)(12*opacity/100.0)),Color.Transparent))
+                        g.FillRectangle(sheen,0,0,w,sheenH);
+                }
+                g.FillRectangle(Brush(Alpha(unlocked ? Theme.Accent : topAccent,Math.Min(255,Math.Max(180,a)))),0,0,w-14,2.5f);
+                g.Restore(st);
+                using(var p=new Pen(unlocked ? Theme.Accent : Alpha(Theme.Grid,210),unlocked ? 2f : 1f))
+                    g.DrawPath(p,path);
+            }
+            if(unlocked) for(int i=0;i<3;i++) Line(g,Theme.Accent,w-7-i*5,h-6,w-6,h-7-i*5,2);
+        }
+        public static int TableHeight(Frame f) { return TableHeight(f,false); }
+        public static int TableHeight(Frame f,bool onlyOwn)
+        {
+            var groups=RaceView.Build(f,onlyOwn);
+            if(groups.Count==0) return 180;
+            int h=118+groups[0].Drivers.Count*StandingsRowHeight;
+            for(int i=1;i<groups.Count;i++) h+=8+24+groups[i].Drivers.Count*StandingsRowHeight;
+            return h;
+        }
         Image Flag(string code)
         {
             if(string.IsNullOrEmpty(code) || flagArchive==null) return null;
@@ -174,13 +219,6 @@ namespace Arthur.LmuOverlay
             var entry=flagArchive.GetEntry(code+".png");
             if(entry!=null) using(var stream=entry.Open()) using(var original=Image.FromStream(stream)) img=new Bitmap(original);
             flags[code]=img; return img;
-        }
-        void Country(Graphics g,string country,float x,float y)
-        {
-            var img=Flag(country);
-            if(img!=null) { g.DrawImage(img,x,y+3,18,13.5f); return; }
-            using(var p=new Pen(Alpha(Theme.Muted,155),1))
-            { g.DrawEllipse(p,x+2,y+3,13,13); g.DrawEllipse(p,x+6,y+3,5,13); g.DrawLine(p,x+3,y+9.5f,x+14,y+9.5f); }
         }
         void CarLogo(Graphics g,Driver driver,float x,float y)
         {
@@ -193,41 +231,59 @@ namespace Arthur.LmuOverlay
             }
             if(logo!=null)
             {
-                var state=g.Save();PointF[] pts={new PointF(x,y),new PointF(x+22,y+22)};
+                var state=g.Save();PointF[] pts={new PointF(x,y),new PointF(x+24,y+24)};
                 using(var m=g.Transform) m.TransformPoints(pts);g.ResetTransform();
+                g.InterpolationMode=InterpolationMode.HighQualityBicubic;
                 float size=Math.Min(pts[1].X-pts[0].X,pts[1].Y-pts[0].Y);
                 float scale=size/Math.Max(logo.Width,logo.Height),w=logo.Width*scale,h=logo.Height*scale;
-                g.FillRectangle(Brush(Theme.Background),pts[0].X,pts[0].Y,pts[1].X-pts[0].X,pts[1].Y-pts[0].Y);
                 g.DrawImage(logo,pts[0].X+(pts[1].X-pts[0].X-w)/2,pts[0].Y+(pts[1].Y-pts[0].Y-h)/2,w,h);g.Restore(state);
             }
             else
             {
-                using(var pen=new Pen(Theme.Muted,1.2f)) { g.DrawRectangle(pen,x+2,y+8,18,8);g.DrawLines(pen,new[]{new PointF(x+5,y+8),new PointF(x+8,y+4),new PointF(x+14,y+4),new PointF(x+18,y+8)}); }
+                using(var pen=new Pen(Theme.Muted,1.2f)) { g.DrawRectangle(pen,x+3,y+9,18,8);g.DrawLines(pen,new[]{new PointF(x+6,y+9),new PointF(x+9,y+5),new PointF(x+15,y+5),new PointF(x+19,y+9)}); }
             }
         }
         static Color TyreColor(string code)
-        { return code=="S" ? Theme.TyreSoft : code=="M" ? Theme.TyreMedium : code=="H" ? Theme.TyreHard : code=="W" ? Theme.TyreWet : Theme.Muted; }
+        { return code=="S" ? ColorTranslator.FromHtml("#EEF1F6") : code=="M" ? Theme.TyreMedium : code=="H" ? Theme.TyreHard : code=="W" ? Theme.TyreWet : Theme.Muted; }
+        Image TyreIcon(string code)
+        {
+            if(string.IsNullOrEmpty(code) || tyreArchive==null) return null;
+            Image img;
+            if(tyreIcons.TryGetValue(code,out img)) return img;
+            var entry=tyreArchive.GetEntry(code+".png");
+            if(entry!=null) using(var stream=entry.Open()) using(var original=Image.FromStream(stream)) img=new Bitmap(original);
+            tyreIcons[code]=img; return img;
+        }
         void TyreBadge(Graphics g,string code,float x,float y,float size)
         {
+            var icon=TyreIcon(code);
+            if(icon!=null)
+            {
+                var state=g.Save();PointF[] pts={new PointF(x,y),new PointF(x+size,y+size)};
+                using(var m=g.Transform) m.TransformPoints(pts);g.ResetTransform();
+                g.InterpolationMode=InterpolationMode.HighQualityBicubic;
+                float side=Math.Min(pts[1].X-pts[0].X,pts[1].Y-pts[0].Y);
+                g.DrawImage(icon,pts[0].X+(pts[1].X-pts[0].X-side)/2,pts[0].Y+(pts[1].Y-pts[0].Y-side)/2,side,side);
+                g.Restore(state);
+                return;
+            }
             Color color=TyreColor(code);
-            float inset=1.3f;
-            using(var fill=new SolidBrush(Alpha(color,42))) g.FillEllipse(fill,x+inset,y+inset,size-inset*2,size-inset*2);
-            using(var pen=new Pen(color,1.8f)) g.DrawEllipse(pen,x+inset,y+inset,size-inset*2,size-inset*2);
+            using(var pen=new Pen(color,2f)) g.DrawEllipse(pen,x+1,y+1,size-2,size-2);
             Text(g,code,x,y,size,size,11.5f,color,true,true,StringAlignment.Center);
         }
         void Tyre(Graphics g,Driver driver,float x,float y)
         {
             string front=TyreCompound.Code(driver.TyreFront),rear=TyreCompound.Code(driver.TyreRear);
-            if(front=="?" && rear=="?") { Text(g,"—",x,y,50,26,14,Theme.Muted,true,true,StringAlignment.Center); return; }
-            if(front==rear || rear=="?") { TyreBadge(g,front,x+1,y+2,21); return; }
-            if(front=="?") { TyreBadge(g,rear,x+1,y+2,21); return; }
-            // When the compounds differ, the left badge is front and the right is rear.
-            TyreBadge(g,front,x,y+2,21); TyreBadge(g,rear,x+28,y+2,21);
+            if(front=="?" && rear=="?") { Text(g,"—",x,y,54,26,14,Theme.Muted,true,true,StringAlignment.Center); return; }
+            if(front==rear || rear=="?") { TyreBadge(g,front,x+13.5f,y-0.5f,27); return; }
+            if(front=="?") { TyreBadge(g,rear,x+13.5f,y-0.5f,27); return; }
+            // Mixed compounds: left = front, right = rear.
+            TyreBadge(g,front,x+1f,y+0.5f,25); TyreBadge(g,rear,x+28f,y+0.5f,25);
         }
         string DriverName(Graphics g,Driver d)
         {
             string name=d.Name.Length>0 ? d.Name : "Piloto sem nome";
-            float width=196,pixels=20;
+            float width=178,pixels=19f;
             if(Appearance!=null) { using(var matrix=g.Transform) width*=Math.Abs(matrix.Elements[0]);pixels*=Appearance.FontPercent/100f; }
             Font font=Font(pixels,true,false);
             if(g.MeasureString(name,font).Width<=width) return name;
@@ -243,64 +299,242 @@ namespace Arthur.LmuOverlay
         }
         public void Standings(Graphics g,Frame f,ViewOptions o,bool unlocked)
         {
-            Prepare(g);int height=TableHeight(f,true);Shell(g,TableWidth,height,o.TableOpacity,unlocked);
-            var groups=RaceView.Build(f,true);var best=RaceView.Best(f,true);
-            Text(g,f.Track.Length>0 ? f.Track : "LE MANS ULTIMATE",16,5,458,30,21,Theme.Text,true);
-            Box(g,Alpha(Theme.Surface,205),480,10,161,23,6);
-            Text(g,Format.Session(f.Session).ToUpper(Format.Br),488,10,145,23,11,Theme.Muted,true,false,StringAlignment.Center,.045f);
-            Text(g,f.Connected ? Format.Clock(f.Remaining) : "—",660,4,222,32,26,Theme.Text,true,true,StringAlignment.Far);
-            Text(g,"MELHOR",16,35,76,23,10,Theme.Muted,true,false,StringAlignment.Near,.075f);
-            Text(g,best==null ? "—" : Format.Lap(best.BestLap),92,32,145,28,19,Theme.Text,true,true);
-            Text(g,best==null ? "Aguardando a primeira volta" : "P"+best.ClassPosition+"  "+best.Name,245,35,441,23,14,Theme.Muted);
+            Prepare(g);bool onlyOwn=o!=null && o.OnlyMyClass;
+            int height=TableHeight(f,onlyOwn);
+            var groups=RaceView.Build(f,onlyOwn);var best=RaceView.Best(f,true);
+            Color classAccent=groups.Count>0 ? Theme.ClassColor(groups[0].Name) : Theme.Accent;
+            Shell(g,TableWidth,height,EffectiveOpacity(o.TableOpacity),unlocked,classAccent);
+
+            // Top WEC Broadcast Timing Tower Header + Weather/Track Condition
+            string condition=Format.TrackCondition(f);
+            bool hasWeather=condition.Length>0;
+            Box(g,Theme.Accent,14,11,3.5f,22,0);
+            Text(g,f.Track.Length>0 ? f.Track.ToUpper(Format.Br) : "LE MANS ULTIMATE",24,7,hasWeather ? 268 : 422,28,18.5f,Theme.Text,true,false,StringAlignment.Near,.03f);
+            if(hasWeather)
+            {
+                bool wet=Format.IsWetTrack(f);
+                Color wc=wet ? Theme.TyreWet : Theme.Fuel;
+                Box(g,Alpha(wc,26),298,10,148,22,2);
+                using(var pen=new Pen(Alpha(wc,120),1f)) g.DrawRectangle(pen,298,10,148,22);
+                g.FillEllipse(Brush(wc),306,17.5f,7,7);
+                Text(g,condition,317,10,126,22,10.5f,wet ? ColorTranslator.FromHtml("#7DD3FF") : Theme.Text,true,true,StringAlignment.Center);
+            }
+            Box(g,Alpha(Theme.SurfaceRaised,225),454,10,140,22,2);
+            using(var pen=new Pen(Alpha(Theme.Grid,200),1f)) g.DrawRectangle(pen,454,10,140,22);
+            Text(g,Format.Session(f.Session).ToUpper(Format.Br),460,10,128,22,10.5f,Theme.Accent,true,false,StringAlignment.Center,.065f);
+            Text(g,f.Connected ? Format.Clock(f.Remaining) : "—",602,5,182,30,24.5f,Theme.Text,true,true,StringAlignment.Far);
+
+            // Best Lap & Live Status Sub-strip
+            Text(g,"MELHOR",14,36,64,22,10,Theme.Muted,true,false,StringAlignment.Near,.08f);
+            Text(g,best==null ? "—" : Format.Lap(best.BestLap),80,33,138,27,18.5f,Theme.Text,true,true);
+            Text(g,best==null ? "Aguardando a primeira volta" : "P"+best.ClassPosition+"  "+best.Name,224,36,412,22,13.5f,Theme.Muted);
             bool onAir=f.HasTelemetry && !f.Stale;
-            Box(g,Alpha(onAir ? Theme.Throttle : Theme.Grid,28),735,37,145,20,6);
-            Text(g,unlocked ? "POSICIONAR" : f.Stale ? "PAUSADO" : onAir ? "AO VIVO" : "AGUARDANDO",738,37,139,20,10,onAir ? Theme.Throttle : Theme.Muted,true,false,StringAlignment.Center,.04f);
-            bool race=Format.IsRace(f.Session);
+            Color badgeColor=unlocked ? Theme.Accent : onAir ? Theme.Throttle : Theme.Muted;
+            Box(g,Alpha(badgeColor,24),644,38,140,19,2);
+            using(var pen=new Pen(Alpha(badgeColor,120),1f)) g.DrawRectangle(pen,644,38,140,19);
+            if(onAir && !unlocked) g.FillEllipse(Brush(Theme.Throttle),652,44.5f,6,6);
+            Text(g,unlocked ? "POSICIONAR" : f.Stale ? "PAUSADO" : onAir ? "AO VIVO" : "AGUARDANDO",656,38,124,19,9.5f,badgeColor,true,false,StringAlignment.Center,.06f);
+
             if(groups.Count==0)
             {
-                Text(g,"AGUARDANDO SUA CLASSE",16,88,868,33,22,Theme.Text,true);
-                Text(g,"Entre na pista para identificar seu carro.",16,125,868,26,16,Theme.Muted);return;
+                Text(g,"AGUARDANDO SUA CLASSE",16,88,768,33,21,Theme.Text,true);
+                Text(g,"Entre na pista para identificar seu carro.",16,125,768,26,15,Theme.Muted);return;
             }
-            var group=groups[0];Color cc=Theme.ClassColor(group.Name);
-            Box(g,Alpha(cc,31),10,64,880,25,5);Box(g,cc,10,68,3,17,1.5f);
-            Text(g,group.Name,22,62,220,27,16,cc,true);
-            Text(g,group.Total+" PILOTOS",262,62,224,27,12,Theme.Text);
-            Text(g,"SUA CLASSE",680,62,199,27,12,Theme.Text,true,false,StringAlignment.Far);
-            string[] headers={"POS","+/−","GER","PILOTO / CARRO","ÚLTIMA","MELHOR","PNEU",race ? "GAP GER." : "Δ SUA VOLTA","PEN.","BOX"};
-            float[] x={12,52,94,188,386,490,596,650,760,830};float[] widths={36,38,34,196,98,98,48,104,64,58};
-            for(int i=0;i<headers.Length;i++) Text(g,headers[i],x[i],90,widths[i],21,11.5f,Theme.Muted,false,false,i>=4 ? StringAlignment.Far : StringAlignment.Near,.055f);
-            float y=112;int previous=0,row=0;
-            foreach(var d in group.Drivers)
+            var first=groups[0];Color ccFirst=Theme.ClassColor(first.Name);
+            Box(g,Alpha(Theme.SurfaceRaised,225),10,63,780,25,2);
+            Box(g,ccFirst,10,63,5,25,0);
+            Box(g,Alpha(ccFirst,38),15,63,155,25,0);
+            Text(g,first.Name.ToUpper(Format.Br),24,62,190,27,15,ccFirst,true,false,StringAlignment.Near,.05f);
+            Text(g,first.Total+" PILOTOS",224,62,210,27,11.5f,Theme.Muted,true,false,StringAlignment.Near,.04f);
+            Text(g,"SUA CLASSE",580,62,200,27,11,Theme.Muted,true,false,StringAlignment.Far,.07f);
+
+            string[] headers={"POS","+/−","PILOTO / CARRO","ÚLTIMA","MELHOR","PNEU","DELTA","PEN.","BOX"};
+            float[] hx={12,52,122,304,404,506,566,672,736};float[] hw={38,36,178,94,94,54,100,58,48};
+            for(int i=0;i<headers.Length;i++)
             {
-                if(previous>0 && d.ClassPosition>previous+1) Line(g,Alpha(Theme.Text,135),12,y,888,y);
-                if(d.IsPlayer) { Box(g,Alpha(Theme.Player,248),9,y,882,StandingsRowHeight,5);Box(g,Theme.Text,9,y+3,4,StandingsRowHeight-6,2); }
-                else if(row%2==0) Box(g,Alpha(Theme.Surface,110),9,y,882,StandingsRowHeight,3);
-                Text(g,d.ClassPosition>0 ? d.ClassPosition.ToString() : "—",14,y,34,StandingsRowHeight,22,Theme.Text,true,true);
-                string delta=!d.PositionChange.HasValue ? "—" : d.PositionChange.Value>0 ? "▲"+d.PositionChange.Value : d.PositionChange.Value<0 ? "▼"+Math.Abs(d.PositionChange.Value) : "0";
-                Color dc=!d.PositionChange.HasValue || d.PositionChange.Value==0 ? Theme.Muted : d.PositionChange.Value>0 ? Theme.Throttle : Theme.Brake;
-                Text(g,delta,50,y,42,StandingsRowHeight,16,dc,true);
-                Text(g,d.Position>0 ? d.Position.ToString() : "—",94,y,34,StandingsRowHeight,16,Theme.Muted,false,true);
-                Country(g,d.Country,134,y+5);CarLogo(g,d,158,y+5);
-                Text(g,DriverName(g,d),188,y,196,StandingsRowHeight,20,Theme.Text,true);
-                Text(g,Format.Lap(d.LastLap),386,y,98,StandingsRowHeight,18,Theme.Text,true,true,StringAlignment.Far);
-                Text(g,Format.Lap(d.BestLap),490,y,98,StandingsRowHeight,18,Theme.Text,true,true,StringAlignment.Far);
-                Tyre(g,d,596,y+3);
-                Text(g,Format.Gap(f,d),650,y,104,StandingsRowHeight,20,Theme.Text,true,true,StringAlignment.Far);
-                Text(g,Format.Penalty(d),760,y,64,StandingsRowHeight,16,d.Penalties>0 ? Theme.Fuel : Theme.Muted,true,true,StringAlignment.Far);
-                Text(g,d.InPits ? "BOX" : d.PitStops.ToString(),830,y,58,StandingsRowHeight,17,d.InPits ? Theme.Fuel : Theme.Text,true,true,StringAlignment.Far);
-                y+=StandingsRowHeight;previous=d.ClassPosition;row++;
+                var align=i==5 ? StringAlignment.Center : i>=3 ? StringAlignment.Far : StringAlignment.Near;
+                Text(g,headers[i],hx[i],90,hw[i],21,10.5f,Theme.Muted,true,false,align,.06f);
+            }
+            Line(g,Alpha(Theme.Grid,180),10,111,790,111,1f);
+
+            float y=112;
+            for(int gi=0;gi<groups.Count;gi++)
+            {
+                var group=groups[gi];Color cc=Theme.ClassColor(group.Name);
+                if(gi>0)
+                {
+                    y+=8;
+                    Box(g,Alpha(Theme.SurfaceRaised,225),10,y,780,24,2);
+                    Box(g,cc,10,y,5,24,0);
+                    Box(g,Alpha(cc,34),15,y,145,24,0);
+                    Text(g,group.Name.ToUpper(Format.Br),24,y,190,24,13.5f,cc,true,false,StringAlignment.Near,.05f);
+                    Text(g,"TOP "+group.Drivers.Count+" DE "+group.Total,224,y,210,24,11,Theme.Muted,true,false,StringAlignment.Near,.04f);
+                    Text(g,"OUTRA CLASSE",580,y,200,24,10,Theme.Muted,true,false,StringAlignment.Far,.07f);
+                    y+=24;
+                }
+                int previous=0,row=0;
+                foreach(var d in group.Drivers)
+                {
+                    if(previous>0 && d.ClassPosition>previous+1) Line(g,Alpha(cc,150),10,y,790,y,1.2f);
+                    if(d.IsPlayer)
+                    {
+                        Box(g,Alpha(Theme.Player,245),10,y,780,StandingsRowHeight,0);
+                        Box(g,Theme.Accent,10,y,4,StandingsRowHeight,0);
+                        Line(g,Alpha(Theme.Accent,130),10,y,790,y,1f);
+                        Line(g,Alpha(Theme.Accent,130),10,y+StandingsRowHeight-1,790,y+StandingsRowHeight-1,1f);
+                    }
+                    else if(row%2==0) Box(g,Alpha(Theme.Surface,150),10,y,780,StandingsRowHeight,0);
+                    Text(g,d.ClassPosition>0 ? d.ClassPosition.ToString() : "—",14,y,38,StandingsRowHeight,20f,d.IsPlayer ? Theme.Accent : d.ClassPosition==1 ? cc : Theme.Text,true,true);
+                    string posDelta=!d.PositionChange.HasValue ? "—" : d.PositionChange.Value>0 ? "▲"+d.PositionChange.Value : d.PositionChange.Value<0 ? "▼"+Math.Abs(d.PositionChange.Value) : "0";
+                    Color dc=!d.PositionChange.HasValue || d.PositionChange.Value==0 ? Theme.Muted : d.PositionChange.Value>0 ? Theme.Throttle : Theme.Brake;
+                    Text(g,posDelta,52,y,38,StandingsRowHeight,15f,dc,true);
+                    CarLogo(g,d,92,y+4);
+                    Text(g,DriverName(g,d),122,y,178,StandingsRowHeight,19f,Theme.Text,true);
+                    Text(g,Format.Lap(d.LastLap),304,y,94,StandingsRowHeight,17.5f,Theme.Text,true,true,StringAlignment.Far);
+                    Text(g,Format.Lap(d.BestLap),404,y,94,StandingsRowHeight,17.5f,Theme.Text,true,true,StringAlignment.Far);
+                    Tyre(g,d,506,y+3);
+                    string deltaText=Format.ClassDelta(f,group,d);
+                    Color deltaColor=deltaText=="LÍDER" ? cc : deltaText.StartsWith("−") ? Theme.Throttle : Theme.Text;
+                    Text(g,deltaText,566,y,100,StandingsRowHeight,18.5f,deltaColor,true,true,StringAlignment.Far);
+                    Text(g,Format.Penalty(d),672,y,58,StandingsRowHeight,15f,d.Penalties>0 ? Theme.Fuel : Theme.Muted,true,true,StringAlignment.Far);
+                    Text(g,d.InPits ? "BOX" : d.PitStops.ToString(),736,y,48,StandingsRowHeight,16.5f,d.InPits ? Theme.Fuel : Theme.Text,true,true,StringAlignment.Far);
+                    y+=StandingsRowHeight;previous=d.ClassPosition;row++;
+                }
             }
         }
         void Trace(Graphics g,PlotWindow plot,bool brake,float x,float y,float w,float h)
         {
             var data=plot.Samples;
             if(data.Count<2) return;
+            float topPad=8f,bottomPad=4f,innerH=Math.Max(10f,h-topPad-bottomPad),bottomY=y+h-bottomPad;
             var pts=new PointF[data.Count];
-            for(int i=0;i<pts.Length;i++) pts[i]=new PointF(x+(float)plot.X(data[i].Time)*w,y+h-(float)(brake ? data[i].Brake : data[i].Throttle)*h);
+            for(int i=0;i<pts.Length;i++) pts[i]=new PointF(x+(float)plot.X(data[i].Time)*w,bottomY-(float)(brake ? data[i].Brake : data[i].Throttle)*innerH);
             Color c=brake ? Theme.Brake : Theme.Throttle;
-            using(var p=new Pen(c,2.5f)) { p.LineJoin=LineJoin.Round; p.StartCap=p.EndCap=LineCap.Round; g.DrawLines(p,pts); }
+            // Subtle broadcast telemetry area fill beneath the curve
+            if(h>=2f)
+            {
+                using(var fillPath=new GraphicsPath())
+                {
+                    fillPath.AddLines(pts);
+                    fillPath.AddLine(pts[pts.Length-1].X,bottomY,pts[0].X,bottomY);
+                    fillPath.CloseFigure();
+                    using(var area=new LinearGradientBrush(new PointF(x,y),new PointF(x,bottomY),Alpha(c,46),Alpha(c,4)))
+                        g.FillPath(area,fillPath);
+                }
+            }
+            using(var p=new Pen(c,2.6f)) { p.LineJoin=LineJoin.Round; p.StartCap=p.EndCap=LineCap.Round; g.DrawLines(p,pts); }
         }
-        void Wheel(Graphics g,double angle,float cx=571,float cy=153,int style=0)
+        // Progressive yellow ABS / wheel-lockup telemetry trace:
+        // - LMP2 / Hypercar / GTE (no ABS): rises progressively 0..100% with real braking wheel lockup.
+        // - GT3 (with ABS): follows actual brake height when mABSActive fires (instead of slamming to 100%),
+        //   plus progressive lockup whenever tyres slip heavily. Red brake line stays 100% intact.
+        void TraceAbs(Graphics g,PlotWindow plot,float x,float y,float w,float h,bool fillPass)
+        {
+            var data=plot.Samples;
+            int n=data.Count;
+            if(n<2) return;
+            float topPad=8f,bottomPad=4f,innerH=Math.Max(10f,h-topPad-bottomPad),bottomY=y+h-bottomPad;
+            Color absYellow=ColorTranslator.FromHtml("#FFD426");
+
+            // Bridge tiny <60ms ABS valve chatter gaps so ABS modulation reads cleanly.
+            var effAbs=new bool[n];
+            for(int i=0;i<n;i++) effAbs[i]=data[i].AbsActive;
+            int lastTrue=-1;
+            for(int i=0;i<n;i++)
+            {
+                if(effAbs[i])
+                {
+                    if(lastTrue>=0 && i-lastTrue>1 && data[i].Time-data[lastTrue].Time<=0.06)
+                        for(int k=lastTrue+1;k<i;k++) effAbs[k]=true;
+                    lastTrue=i;
+                }
+            }
+
+            var vals=new double[n];
+            var nudge=new bool[n];
+            bool any=false;
+            for(int i=0;i<n;i++)
+            {
+                double lk=Format.Clamp(data[i].BrakeLock,0,1);
+                if(effAbs[i])
+                {
+                    double brk=Format.Clamp(data[i].Brake,0.08,1.0);
+                    vals[i]=Math.Max(lk,brk);
+                    nudge[i]=vals[i]<=brk+0.02;
+                }
+                else
+                {
+                    vals[i]=lk;
+                }
+                if(vals[i]>0.005) any=true;
+            }
+            if(!any) return;
+
+            if(fillPass && h<2f) return;
+
+            Pen pen=null;
+            try
+            {
+                if(!fillPass)
+                {
+                    pen=new Pen(Alpha(absYellow,235),3.2f);
+                    pen.LineJoin=LineJoin.Round;
+                    pen.StartCap=pen.EndCap=LineCap.Round;
+                }
+                int i=0;
+                while(i<n)
+                {
+                    if(vals[i]<=0.005) { i++; continue; }
+                    int start=i;
+                    while(i<n && vals[i]>0.005) i++;
+                    int end=i-1;
+
+                    var pts=new List<PointF>(end-start+4);
+                    float startX=x+(float)plot.X(data[start].Time)*w;
+                    float anchorStartX=start>0 ? x+(float)plot.X(data[start-1].Time)*w : startX;
+                    if(fillPass || start>0)
+                        pts.Add(new PointF(anchorStartX,bottomY));
+
+                    for(int k=start;k<=end;k++)
+                    {
+                        float px=x+(float)plot.X(data[k].Time)*w;
+                        float py=bottomY-(float)vals[k]*innerH;
+                        if(nudge[k]) py=Math.Max(y+2.5f,py-2.6f);
+                        pts.Add(new PointF(px,py));
+                    }
+
+                    float endX=x+(float)plot.X(data[end].Time)*w;
+                    float anchorEndX=end+1<n ? x+(float)plot.X(data[end+1].Time)*w : endX;
+                    if(anchorEndX-endX<1.5f && end==start)
+                    {
+                        var peak=pts[pts.Count-1];
+                        pts.Add(new PointF(peak.X+2.5f,peak.Y));
+                        anchorEndX=peak.X+2.5f;
+                    }
+                    if(fillPass || end+1<n)
+                        pts.Add(new PointF(anchorEndX,bottomY));
+
+                    if(pts.Count<2) continue;
+                    var arr=pts.ToArray();
+                    if(fillPass)
+                    {
+                        using(var fillPath=new GraphicsPath())
+                        {
+                            fillPath.AddLines(arr);
+                            fillPath.CloseFigure();
+                            using(var area=new LinearGradientBrush(new PointF(x,y),new PointF(x,bottomY),Alpha(absYellow,54),Alpha(absYellow,6)))
+                                g.FillPath(area,fillPath);
+                        }
+                    }
+                    else
+                    {
+                        g.DrawLines(pen,arr);
+                    }
+                }
+            }
+            finally { if(pen!=null) pen.Dispose(); }
+        }
+        void Wheel(Graphics g,double angle,float cx=571,float cy=153,int style=0,float diameter=160)
         {
             var bmp=GetWheelBitmap(style);
             var state=g.Save();float sx,sy;
@@ -309,7 +543,8 @@ namespace Arthur.LmuOverlay
             if(sx>0 && sy>0) g.ScaleTransform(uniform/sx,uniform/sy);
             if(Format.Finite(angle)) g.RotateTransform((float)angle);
             g.InterpolationMode=InterpolationMode.HighQualityBicubic;
-            g.DrawImage(bmp,-80,-80,160,160);g.Restore(state);
+            float half=diameter/2f;
+            g.DrawImage(bmp,-half,-half,diameter,diameter);g.Restore(state);
         }
         void RenderWheelArtwork(Graphics g)
         {
@@ -395,6 +630,8 @@ namespace Arthur.LmuOverlay
             if(flagArchive!=null) flagArchive.Dispose(); if(flagStream!=null) flagStream.Dispose();
             foreach(var b in brands.Values) if(b!=null) b.Dispose();
             if(brandArchive!=null) brandArchive.Dispose();if(brandStream!=null) brandStream.Dispose();
+            foreach(var t in tyreIcons.Values) if(t!=null) t.Dispose();
+            if(tyreArchive!=null) tyreArchive.Dispose();if(tyreStream!=null) tyreStream.Dispose();
         }
     }
 }

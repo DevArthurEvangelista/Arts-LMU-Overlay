@@ -118,29 +118,30 @@ partial class Checks
         Assert(TyreCompound.Code("")=="?" && TyreCompound.Code("0")=="?" && TyreCompound.Code(null)=="?","unknown tire indexes not assigned invented compounds");
         Assert(CarIdentity.Make(player)=="ferrari","car manufacturer from native vehicle name");
         Assert(CarIdentity.Make(new Driver {VehicleKey="Aston_Martin_GT3_1"})=="astonmartin","vehicle filename explicit make alias");
-        Assert(CarIdentity.Make(new Driver {CarName="Corvette Z06 GT3"})=="chevrolet","Corvette recognized as Chevrolet");
+        Assert(CarIdentity.Make(new Driver {CarName="Corvette Z06 GT3"})=="corvette","Corvette uses official Corvette logo");
+        Assert(CarIdentity.Make(new Driver {CarName="Oreca 07"})=="oreca","Oreca LMP2 recognized");
         Assert(CarIdentity.Make(new Driver {CarName="unknown car"})=="","unknown manufacturer uses generic icon");
         using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("CarLogos.zip"))
         using(var archive=new ZipArchive(stream,ZipArchiveMode.Read))
         {
-            Assert(archive.Entries.Count==14,"all fourteen manufacturer logos embedded");
+            Assert(archive.Entries.Count==24,"all twenty-four official LMU manufacturer logos embedded");
+            string[] colorEmblems={"bmw.png","chevrolet.png","corvette.png","duqueine.png","ferrari.png","ford.png","ginetta.png","glickenhaus.png","lamborghini.png","mclaren.png","oreca.png","porsche.png"};
             foreach(var entry in archive.Entries)
             using(var source=entry.Open()) using(var image=Image.FromStream(source))
             {
                 Assert(image.Width>0 && image.Height>0,"manufacturer PNG decodes: "+entry.Name);
-                if(entry.Name!="alpine.png" && entry.Name!="lexus.png")
+                bool visible=false,colored=false;
+                using(var bitmap=new Bitmap(image))
                 {
-                    bool colored=false;
-                    using(var bitmap=new Bitmap(image))
+                    for(int iy=0;iy<bitmap.Height;iy++) for(int ix=0;ix<bitmap.Width;ix++)
                     {
-                        for(int iy=0;iy<bitmap.Height && !colored;iy++) for(int ix=0;ix<bitmap.Width;ix++)
-                        {
-                            Color pixel=bitmap.GetPixel(ix,iy);
-                            if(pixel.A>24 && Math.Max(pixel.R,Math.Max(pixel.G,pixel.B))-Math.Min(pixel.R,Math.Min(pixel.G,pixel.B))>18) { colored=true; break; }
-                        }
+                        Color pixel=bitmap.GetPixel(ix,iy);
+                        if(pixel.A>24 && (pixel.R>80 || pixel.G>80 || pixel.B>80)) visible=true;
+                        if(pixel.A>24 && Math.Max(pixel.R,Math.Max(pixel.G,pixel.B))-Math.Min(pixel.R,Math.Min(pixel.G,pixel.B))>18) colored=true;
                     }
-                    Assert(colored,"manufacturer logo keeps a brand color: "+entry.Name);
                 }
+                Assert(visible,"manufacturer logo visible on dark UI: "+entry.Name);
+                if(colorEmblems.Contains(entry.Name)) Assert(colored,"colored manufacturer logo keeps brand colors: "+entry.Name);
             }
         }
         Assert(PanelSizing.Fit(1100,250,560,215,1800,1000)==new Size(1100,250),"wide panel height remains independent");

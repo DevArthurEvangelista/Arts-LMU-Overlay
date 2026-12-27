@@ -80,7 +80,7 @@ partial class Checks
             var v=RaceView.Build(PreviewData.Create(5,pos));
             var expected=Enumerable.Range(Math.Max(1,pos-3),Math.Min(24,pos+3)-Math.Max(1,pos-3)+1).Concat(new[]{1}).Distinct().OrderBy(x=>x);
             Assert(v[0].Name=="LMGT3" && v[0].Drivers.Select(d=>d.ClassPosition).SequenceEqual(expected),"exact three ahead, three behind, player and leader at "+pos);
-            Assert(v[0].Drivers.Select(d=>d.Id).Distinct().Count()==v[0].Drivers.Count && v.Skip(1).All(c=>c.Drivers.Count==5),"no duplicate leader; other top five at "+pos);
+            Assert(v[0].Drivers.Select(d=>d.Id).Distinct().Count()==v[0].Drivers.Count && v.Skip(1).All(c=>c.Drivers.Count==3),"no duplicate leader; other top three at "+pos);
         }
         f=PreviewData.Create(5);f.Drivers=f.Drivers.Where(d=>d.Class=="LMGT3").ToList();Assert(RaceView.Build(f).Count==1,"single-class hides other classes");
         f=PreviewData.Create(5);f.Drivers=f.Drivers.Where(d=>d.Class=="LMGT3").Take(4).ToList();Assert(RaceView.Build(f)[0].Drivers.Count==4,"small grid keeps every driver");
@@ -154,9 +154,9 @@ partial class Checks
         var retry=new PresentationRetry();retry.Failed(1);Assert(!retry.Ready(1.1) && retry.Ready(1.21),"transient display error schedules retry");
         for(int i=0;i<50;i++) retry.Failed(2);Assert(retry.RetryAt<=4,"display retry delay stays bounded");retry.Succeeded();Assert(retry.Ready(4) && retry.Failures==0,"display resumes after recovery");
         Version05Checks(bytes);RecoverTelemetry(bytes);RecoverCountries(bytes);
-        Version08(bytes);Version09();Version092(bytes);Version010(bytes);DamageChecks(bytes);Version012();Version0121();Version0122();Version0123();Version01211();Version0130();
+        Version08(bytes);Version09();Version092(bytes);Version010(bytes);DamageChecks(bytes);Version012();Version0121();Version0122();Version0123();Version01211();Version0130();Version0141();
         Console.WriteLine("PASS: "+count+" assertions using SDK binary fixtures, session scenarios and real background workers.");
-        if(args.Length>1) { Render(args[1]);Render08(args[1]);Render09(args[1]);RenderLearning(args[1]);RenderDamage(args[1]);Render011(args[1]);Render012(args[1]);Render0130(args[1]); }
+        if(args.Length>1) { Render(args[1]);Render08(args[1]);Render09(args[1]);RenderLearning(args[1]);RenderDamage(args[1]);Render011(args[1]);Render012(args[1]);Render0130(args[1]);Render0141(args[1]); }
     }
     sealed class TransientReader : ITelemetryReader
     {

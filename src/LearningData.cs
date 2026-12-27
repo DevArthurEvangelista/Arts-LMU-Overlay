@@ -40,6 +40,12 @@ namespace Arthur.LmuOverlay
     {
         [DataMember] public double Distance,Time,X,Z,Speed,Throttle=double.NaN,Brake=double.NaN;
         [DataMember] public bool BreakBefore;
+        [DataMember(IsRequired=false)] public double Steering=double.NaN;
+        [DataMember(IsRequired=false)] public int Gear=-1;
+        [OnDeserializing] void OnDeserializing(StreamingContext ctx)
+        {
+            Throttle=double.NaN;Brake=double.NaN;Steering=double.NaN;Gear=-1;
+        }
     }
     [DataContract]
     public sealed class LearningLap
@@ -79,16 +85,18 @@ namespace Arthur.LmuOverlay
                 CountLap=d.CountLapFlag,Invalid=d.IsPlayer && f.HasTelemetry && f.LapInvalid,InPits=d.InPits,
                 Throttle=d.IsPlayer && f.HasTelemetry && !f.Stale ? f.Throttle : double.NaN,
                 Brake=d.IsPlayer && f.HasTelemetry && !f.Stale ? f.Brake : double.NaN,
+                Steering=d.IsPlayer && f.HasTelemetry && !f.Stale ? f.Steering : double.NaN,
+                Gear=d.IsPlayer && f.HasTelemetry && !f.Stale ? f.Gear : -1,
                 Fuel=d.IsPlayer && f.HasTelemetry ? f.Fuel : -1,Tyres=d.TyreFront }).ToArray();
             return result;
         }
     }
     public sealed class LearningCar
     {
-        public int Id,Laps,CountLap;
+        public int Id,Laps,CountLap,Gear=-1;
         public string Identity,Name,Car,Class,Tyres;
         public bool IsPlayer,CanRecord,Invalid,InPits;
-        public double Start,Distance,X,Z,Speed,Sector1,Sector2,LastSector1,LastSector2,LastLap,Fuel,Throttle,Brake;
+        public double Start,Distance,X,Z,Speed,Sector1,Sector2,LastSector1,LastSector2,LastLap,Fuel,Throttle,Brake,Steering=double.NaN;
     }
     public static class LearningContinuity
     {
@@ -162,7 +170,7 @@ namespace Arthur.LmuOverlay
                         StartObserved=startObserved || (f.Time-car.Start<=.35 && car.Distance>=0 && car.Distance<=15) } };
                     active[car.Id]=current;
                     if(current.Info.StartObserved)
-                        current.Points.Add(new LearningSample { Distance=0,Time=0,X=car.X,Z=car.Z,Speed=car.Speed,Throttle=car.Throttle,Brake=car.Brake });
+                        current.Points.Add(new LearningSample { Distance=0,Time=0,X=car.X,Z=car.Z,Speed=car.Speed,Throttle=car.Throttle,Brake=car.Brake,Steering=car.Steering,Gear=car.Gear });
                 }
                 current.LastSeen=f.Time;
                 current.Info.IsPlayer|=car.IsPlayer;
@@ -175,7 +183,7 @@ namespace Arthur.LmuOverlay
                 if(Format.Finite(car.Distance) && car.Distance>=0 && car.Distance<=f.Length && into>=0 && current.Points.Count<100000)
                 {
                     var point=new LearningSample { Distance=car.Distance,Time=into,X=car.X,Z=car.Z,Speed=car.Speed,
-                        Throttle=car.Throttle,Brake=car.Brake,BreakBefore=current.BreakNext };
+                        Throttle=car.Throttle,Brake=car.Brake,Steering=car.Steering,Gear=car.Gear,BreakBefore=current.BreakNext };
                     var previous=current.Points.LastOrDefault();
                     if(previous==null || point.Time>previous.Time)
                     {

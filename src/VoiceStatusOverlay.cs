@@ -33,9 +33,9 @@ namespace Arthur.LmuOverlay
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.Manual;
             TopMost = true;
-            Size = new Size(380, 78);
-            BackColor = Color.FromArgb(17, 24, 33);
-            ForeColor = Color.White;
+            Size = new Size(390, 74);
+            BackColor = Theme.Background;
+            ForeColor = Theme.Text;
             DoubleBuffered = true;
             watchdog.Tick += delegate
             {
@@ -44,7 +44,8 @@ namespace Arthur.LmuOverlay
                     string previous = heading;
                     Clear();
                     var handler = Expired;
-                    if (handler != null && (previous == "Ouvindo" || previous == "Transcrevendo"))
+                    if (handler != null && !string.IsNullOrEmpty(previous) &&
+                        (previous.StartsWith("Ouvindo") || previous.StartsWith("Transcrevendo") || previous.StartsWith("Traduzindo")))
                         handler(previous);
                 }
             };
@@ -53,10 +54,11 @@ namespace Arthur.LmuOverlay
 
         public void Display(string title, string description, Color color, double durationSeconds)
         {
-            heading = title;
-            detail = description;
+            heading = title ?? "";
+            detail = description ?? "";
             accent = color;
-            expires = DateTime.UtcNow.AddSeconds(durationSeconds > 0 ? durationSeconds : (title == "Ouvindo" ? 14 : 95));
+            bool isListening = heading.StartsWith("Ouvindo");
+            expires = DateTime.UtcNow.AddSeconds(durationSeconds > 0 ? durationSeconds : (isListening ? 14 : 95));
             IntPtr fg = Win32.GetForegroundWindow();
             Rectangle area = fg == IntPtr.Zero ? Screen.PrimaryScreen.WorkingArea : Screen.FromHandle(fg).WorkingArea;
             Location = new Point(area.Left + (area.Width - Width) / 2, area.Bottom - Height - 92);
@@ -69,6 +71,13 @@ namespace Arthur.LmuOverlay
             if (Visible) Hide();
         }
 
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == 0x21) { m.Result = new IntPtr(3); return; }
+            if (m.Msg == 0x84) { m.Result = new IntPtr(-1); return; }
+            base.WndProc(ref m);
+        }
+
         protected override void Dispose(bool disposing)
         {
             if (disposing) watchdog.Dispose();
@@ -79,13 +88,8 @@ namespace Arthur.LmuOverlay
         {
             base.OnSizeChanged(e);
             if (Width < 20 || Height < 20) return;
-            using (var path = new GraphicsPath())
+            using (var path = PitGeometry.Chamfer(0, 0, Width, Height, 12f, 0f))
             {
-                path.AddArc(0, 0, 18, 18, 180f, 90f);
-                path.AddArc(Width - 18 - 1, 0, 18, 18, 270f, 90f);
-                path.AddArc(Width - 18 - 1, Height - 18 - 1, 18, 18, 0f, 90f);
-                path.AddArc(0, Height - 18 - 1, 18, 18, 90f, 90f);
-                path.CloseFigure();
                 var old = Region;
                 Region = new Region(path);
                 if (old != null) old.Dispose();
@@ -96,27 +100,22 @@ namespace Arthur.LmuOverlay
         {
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            using (var path = new GraphicsPath())
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+            using (var path = PitGeometry.Chamfer(0.5f, 0.5f, Width - 1f, Height - 1f, 12f, 0f))
             {
-                int r = 18;
-                path.AddArc(0, 0, r, r, 180f, 90f);
-                path.AddArc(Width - r - 1, 0, r, r, 270f, 90f);
-                path.AddArc(Width - r - 1, Height - r - 1, r, r, 0f, 90f);
-                path.AddArc(0, Height - r - 1, r, r, 90f, 90f);
-                path.CloseFigure();
-                using (var bg = new SolidBrush(Color.FromArgb(18, 25, 35))) g.FillPath(bg, path);
-                using (var border = new Pen(Color.FromArgb(80, accent), 1f)) g.DrawPath(border, path);
+                using (var bg = new SolidBrush(Theme.Background)) g.FillPath(bg, path);
+                using (var border = new Pen(Color.FromArgb(145, accent), 1.5f)) g.DrawPath(border, path);
             }
-            using (var bar = new SolidBrush(accent)) g.FillRectangle(bar, 0, 1, 5, Height - 2);
-            using (var ring = new Pen(accent, 3f)) g.DrawEllipse(ring, 19, 22, 30, 30);
-            using (var dot = new SolidBrush(accent)) g.FillEllipse(dot, 29, 32, 10, 10);
-            using (var titleFont = new Font("Segoe UI", 12f, FontStyle.Bold))
-            using (var detailFont = new Font("Segoe UI", 9f, FontStyle.Regular))
-            using (var titleBrush = new SolidBrush(Color.FromArgb(247, 249, 252)))
-            using (var detailBrush = new SolidBrush(Color.FromArgb(198, 213, 228)))
+            using (var bar = new SolidBrush(accent)) g.FillRectangle(bar, 0, 0, 4.5f, Height);
+            using (var ring = new Pen(accent, 2.5f)) g.DrawEllipse(ring, 18, 21, 28, 28);
+            using (var dot = new SolidBrush(accent)) g.FillEllipse(dot, 27, 30, 10, 10);
+            using (var titleFont = new Font(Theme.DisplayFont, 12.5f, FontStyle.Bold))
+            using (var detailFont = new Font(Theme.BodyFont, 9f, FontStyle.Regular))
+            using (var titleBrush = new SolidBrush(Theme.Text))
+            using (var detailBrush = new SolidBrush(Theme.Muted))
             {
-                g.DrawString(heading, titleFont, titleBrush, 62f, 12f);
-                g.DrawString(detail, detailFont, detailBrush, new RectangleF(62f, 42f, Width - 73, 27f));
+                g.DrawString(heading.ToUpper(Format.Br), titleFont, titleBrush, 58f, 11f);
+                g.DrawString(detail, detailFont, detailBrush, new RectangleF(58f, 38f, Width - 70, 27f));
             }
         }
     }

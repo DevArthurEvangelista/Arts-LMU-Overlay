@@ -21,11 +21,13 @@
     <Compile Include="V0123Checks.cs"/>
     <Compile Include="V01211Checks.cs"/>
     <Compile Include="V0130Checks.cs"/>
+    <Compile Include="V0141BrakingVoiceChecks.cs"/>
     <Compile Include="PreviewData.cs"/>
-    <Compile Include="../src/*.cs" Exclude="../src/WindowsApp.cs;../src/DeltaSettings.cs;../src/SectorSettings.cs;../src/TrainingButtonsSettings.cs;../src/VoiceChatSettings.cs;../src/VoiceStatusOverlay.cs;../src/SettingsDesign.cs;../src/OverlayWindow.cs;../src/AssemblyInfo.cs;../src/AppLog.cs;../src/WheelCalibrationDialog.cs;../src/PanelAppearanceDialog.cs;../src/LearningWindow.cs"/>
+    <Compile Include="../src/*.cs" Exclude="../src/WindowsApp.cs;../src/BrakingSettings.cs;../src/CoachSettings.cs;../src/DeltaSettings.cs;../src/SectorSettings.cs;../src/TrainingButtonsSettings.cs;../src/VoiceChatSettings.cs;../src/VoiceStatusOverlay.cs;../src/SettingsDesign.cs;../src/OverlayWindow.cs;../src/AssemblyInfo.cs;../src/AppLog.cs;../src/WheelCalibrationDialog.cs;../src/PanelAppearanceDialog.cs;../src/LearningWindow.cs"/>
     <EmbeddedResource Include="../assets/Flags.zip" LogicalName="Flags.zip"/>
     <EmbeddedResource Include="../assets/BrandLogo.png" LogicalName="BrandLogo.png"/>
     <EmbeddedResource Include="../assets/CarLogos.zip" LogicalName="CarLogos.zip"/>
+    <EmbeddedResource Include="../assets/TyreIcons.zip" LogicalName="TyreIcons.zip"/>
   </ItemGroup>
   <ItemGroup>
     <Reference Include="System.Drawing" />

@@ -34,3 +34,6 @@ TreinoSector/
 SectorRuntime/
 Aprendizado/
 ReferenciasDelta/
+ReferenciasVoltas/
+Piper/
+*.onnx

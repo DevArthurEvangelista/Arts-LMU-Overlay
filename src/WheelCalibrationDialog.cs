@@ -10,9 +10,9 @@ namespace Arthur.LmuOverlay
     {
         readonly Func<List<WheelAxis>> read;
         readonly double gameRange;
-        readonly ComboBox device=new ComboBox { DropDownStyle=ComboBoxStyle.DropDownList,Width=540,AccessibleName="Seu volante" };
-        readonly Label prompt=new Label { Width=540,Height=110 },live=new Label { Width=540,Height=50 };
-        readonly Button capture=new Button { Width=250,Height=40,Text="Capturar centro" };
+        readonly ComboBox device=new PitComboBox { Width=540,AccessibleName="Seu volante" };
+        readonly Label prompt=new Label { Width=540,Height=110,UseMnemonic=false },live=new Label { Width=540,Height=50,ForeColor=Theme.Accent,UseMnemonic=false };
+        readonly PitButton capture=new PitButton { Width=250,Height=40,Text="Capturar centro",Kind=PitButtonKind.Primary };
         readonly System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer { Interval=100 };
         List<WheelAxis> center;
         WheelAxis at90;
@@ -23,16 +23,22 @@ namespace Arthur.LmuOverlay
         {
             read=provider;gameRange=range;
             Text="Calibrar meu volante • "+AppInfo.Name;BackColor=Theme.Background;ForeColor=Theme.Text;
-            Font=new Font(Theme.BodyFont,11);ClientSize=new Size(610,500);FormBorderStyle=FormBorderStyle.FixedDialog;
+            Font=new Font(Theme.BodyFont,10.5f);ClientSize=new Size(610,480);FormBorderStyle=FormBorderStyle.FixedDialog;
             StartPosition=FormStartPosition.CenterParent;MaximizeBox=MinimizeBox=false;ShowInTaskbar=false;TopMost=true;AutoScaleMode=AutoScaleMode.Dpi;
-            var root=new FlowLayoutPanel { Dock=DockStyle.Fill,AutoScroll=true,Padding=new Padding(20),FlowDirection=FlowDirection.TopDown,WrapContents=false };Controls.Add(root);
+            WindowChrome.ApplyDarkTitleBar(this);
+            Controls.Add(new Panel { Dock=DockStyle.Top,Height=3,BackColor=Theme.Accent });
+            var root=new FlowLayoutPanel { Dock=DockStyle.Fill,AutoScroll=true,Padding=new Padding(22),FlowDirection=FlowDirection.TopDown,WrapContents=false };Controls.Add(root);root.BringToFront();
             Shown+=delegate { var area=Screen.FromControl(this).WorkingArea;Size=new Size(Math.Min(Width,area.Width-24),Math.Min(Height,area.Height-24)); };
-            root.Controls.Add(new Label { Text="Selecione seu volante. Não toque nos pedais durante as capturas.",Width=540,Height=45 });
+            var heading=new Label { Text="CALIBRAÇÃO DO VOLANTE FÍSICO",Font=new Font(Theme.DisplayFont,16,FontStyle.Bold),ForeColor=Theme.Text,Width=540,Height=30 };
+            root.Controls.Add(heading);
+            root.Controls.Add(new Label { Text="Selecione seu volante. Não toque nos pedais durante as capturas.",ForeColor=Theme.Muted,Width=540,Height=34 });
             var choices=read().GroupBy(x=>x.DeviceId).Select(x=>new Choice { Id=x.Key,Name=x.First().DeviceName }).ToList();
             foreach(var c in choices) device.Items.Add(c);if(choices.Count>0) device.SelectedIndex=0;root.Controls.Add(device);
-            prompt.Margin=new Padding(0,20,0,0);root.Controls.Add(prompt);root.Controls.Add(live);
-            capture.Click+=delegate { CaptureStep(); };root.Controls.Add(capture);
-            var cancel=new Button { Text="Cancelar",Width=130,Height=35,DialogResult=DialogResult.Cancel };root.Controls.Add(cancel);CancelButton=cancel;
+            prompt.Margin=new Padding(0,18,0,0);root.Controls.Add(prompt);root.Controls.Add(live);
+            var actions=new FlowLayoutPanel { Width=540,Height=48,WrapContents=false,Margin=new Padding(0,8,0,0) };
+            capture.Click+=delegate { CaptureStep(); };actions.Controls.Add(capture);
+            var cancel=new PitButton { Text="Cancelar",Width=130,Height=40,DialogResult=DialogResult.Cancel,Kind=PitButtonKind.Secondary };actions.Controls.Add(cancel);CancelButton=cancel;
+            root.Controls.Add(actions);
             UpdatePrompt();timer.Tick+=delegate { UpdateLive(); };timer.Start();FormClosed+=delegate { timer.Stop();timer.Dispose(); };
         }
         sealed class Choice { public string Id,Name;public override string ToString() { return Name; } }
@@ -81,7 +87,7 @@ namespace Arthur.LmuOverlay
                 Calibration=WheelCalibration.Create(center.FirstOrDefault(x=>x.Id==at90.Id),at90,axes.FirstOrDefault(x=>x.Id==at90.Id),gameRange);
                 DialogResult=DialogResult.OK;Close();
             }
-            catch(InvalidOperationException ex) { step=0;device.Enabled=true;UpdatePrompt();error=live.Text=ex.Message; }
+            catch(InvalidOperationException ex) { step=0;center=null;at90=null;device.Enabled=true;UpdatePrompt();error=live.Text=ex.Message; }
         }
     }
 }

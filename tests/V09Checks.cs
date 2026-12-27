@@ -52,7 +52,7 @@ partial class Checks
         var options=new ViewOptions();
         foreach(var kind in (PanelKind[])Enum.GetValues(typeof(PanelKind)))
         {
-            Size basis=kind==PanelKind.Pedals ? new Size(760,280) : kind==PanelKind.Standings ? new Size(900,Painter.TableHeight(f)) : Painter.WidgetSize(kind);
+            Size basis=kind==PanelKind.Pedals ? new Size(760,280) : kind==PanelKind.Standings ? new Size(Painter.TableWidth,Painter.TableHeight(f)) : Painter.WidgetSize(kind);
             foreach(int percent in new[]{60,100,150,200})
             {
                 Size size=new Size((int)(basis.Width*percent/100.0),(int)(basis.Height*percent/100.0));

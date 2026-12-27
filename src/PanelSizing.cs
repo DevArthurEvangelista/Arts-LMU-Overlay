@@ -7,7 +7,11 @@ namespace Arthur.LmuOverlay
     {
         public const int Left=1,Right=2,Top=4,Bottom=8;
         public static Size Minimum(Size original)
-        { return new Size(Math.Max(128,(int)(original.Width*.35)),Math.Max(80,(int)(original.Height*.35))); }
+        {
+            int minW = original.Width < 128 ? Math.Max(56, (int)(original.Width * .55)) : Math.Max(128, (int)(original.Width * .35));
+            int minH = original.Height < 128 ? Math.Max(56, (int)(original.Height * .55)) : Math.Max(80, (int)(original.Height * .35));
+            return new Size(minW, minH);
+        }
         public static int HitEdges(Point point,Size size,int grip=16)
         {
             return (point.X<grip ? Left : point.X>=size.Width-grip ? Right : 0)|

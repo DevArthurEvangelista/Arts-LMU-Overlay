@@ -6,6 +6,22 @@ Todas as mudanças documentadas do projeto estão consolidadas abaixo com base n
 
 ---
 
+## [0.14.0] — 2026-11-18
+
+### Rebranding Completo — WEC Broadcast / Le Mans Pitwall
+- **Nova Identidade Visual e Emblema Vetorial Motorsport (`assets/BrandLogo.png`, `assets/App.ico`, `src/Branding.cs`):**
+  - Substituído o avatar anterior por um **escudo chanfrado de carbono com monograma geométrico `A` em Branco + Âmbar Endurance (`#FF7A18`)**, aplicado no executável, ícone da bandeja/Windows, instalador, cabeçalho do app e documentação.
+  - Nova paleta de transmissão oficial de Endurance (`#0B0C0F` carbono profundo, `#14171E` grafite pitwall, `#FF7A18` Âmbar Endurance, cores de classe WEC: Hypercar Vermelho, LMP2 Azul, LMGT3 Laranja).
+- **Linguagem Visual Unificada em Todos os 7 Cards da Pista (`src/Renderer.cs`, `src/PedalDesign.cs`, `src/DeltaDesign.cs`, `src/WidgetRenderer.cs`, `src/TyreDamageRenderer.cs`, `src/VoiceStatusOverlay.cs`):**
+  - Todos os painéis agora compartilham a mesma moldura técnica chanfrada de broadcast (`CutRect` 45° no canto superior direito), barra superior de acento, tipografia condensada `Bahnschrift` + dados tabulares `Consolas`.
+  - Gráfico de pedais de 10 s com preenchimento sutil sob as curvas, barras técnicas quadradas (`FRE`/`ACE`), módulo de marcha chanfrado, torre de classificação WEC com destaque âmbar para o piloto, e barra de Delta com marcações de escala e faixas de alerta chanfradas.
+- **Reestruturação Completa do Painel de Controle Desktop (`src/UiControls.cs`, `src/SettingsDesign.cs`, `src/DeltaSettings.cs`, `src/VoiceChatSettings.cs`, `src/SectorSettings.cs`, `src/PanelAppearanceDialog.cs`):**
+  - Barra de título nativa escura do Windows 10/11 (`DwmSetWindowAttribute`), controles modernos próprios (`PitToggle` switches, `PitButton` âmbar/grafite/perigo, `PitComboBox` 100% escuro em todo o app, `PitStatusPill` ao vivo no cabeçalho).
+  - Navegação intuitiva em **5 abas claras** para qualquer piloto entender de primeira: **`01 Cockpit`** (grade uniforme de todos os 7 cards incluindo Delta), **`02 Volante e Pedais`**, **`03 Chat por Voz`** (aba dedicada), **`04 Treino Offline`** (fluxo 1-2-3), **`05 Sistema`**, além de **Análise de Voltas** em destaque.
+  - Caminhos técnicos (`whisper-cli.exe`, `.bin`), ajustes manuais de rotação e diagnósticos do Sector organizados em gavetas expansíveis **"Avançado"**, mantendo 100% das funções intactas sem poluir a tela inicial.
+
+---
+
 ## [0.13.4] — 2026-11-18
 
 ### Refinamento do `"PROCESSANDO"` Inteligente (Verde vs Amarelo/Laranja/Vermelho)

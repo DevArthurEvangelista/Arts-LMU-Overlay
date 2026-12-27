@@ -11,11 +11,13 @@ namespace Arthur.LmuOverlay
         public static readonly string[] Families={"Segoe UI","Arial","Tahoma","Verdana","Trebuchet MS","Consolas"};
         [DataMember] public string FontFamily="Segoe UI";
         [DataMember] public int FontPercent=100;
-        [OnDeserializing] void Defaults(StreamingContext context) { FontFamily="Segoe UI";FontPercent=100; }
+        [DataMember(IsRequired=false)] public int Opacity=-1;
+        [OnDeserializing] void Defaults(StreamingContext context) { FontFamily="Segoe UI";FontPercent=100;Opacity=-1; }
         public void Normalize()
         {
             if(Array.IndexOf(Families,FontFamily)<0) FontFamily="Segoe UI";
             FontPercent=Math.Max(MinimumFont,Math.Min(MaximumFont,FontPercent));
+            if(Opacity>=0) Opacity=Math.Max(0,Math.Min(100,Opacity));
         }
         public void Reset() { FontFamily="Segoe UI";FontPercent=100; }
         public static PanelAppearance[] NormalizeAll(PanelAppearance[] items)

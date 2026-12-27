@@ -14,7 +14,7 @@ namespace Arthur.LmuOverlay
 
     public static class RaceView
     {
-        public const int OwnRows = 8, OtherRows = 5;
+        public const int OwnRows = 8, OtherRows = 3;
         public static List<ClassView> Build(Frame f) { return Build(f,false); }
         public static List<ClassView> Build(Frame f,bool onlyOwn)
         {
@@ -143,8 +143,47 @@ namespace Arthur.LmuOverlay
             if(f.PhysicalWheel || f.PhysicalWheelFallback) return angle;
             return Format.Finite(angle) ? angle : f.HasTelemetry && !f.Stale && Format.Finite(f.Steering) && Format.Finite(gainPercent) ? f.Steering*135*Format.Clamp(gainPercent,10,200)/100 : double.NaN;
         }
+        // Optimal shift RPMs for all 10 LMU LMGT3 cars (from van Someren LMU GT3 shift point testing).
+        // Strictly matched only to LMGT3 cars so Hypercars/GTEs of the same make are never affected.
+        public static double OptimalGt3ShiftRpm(Frame f)
+        {
+            if (f == null) return 0;
+            var player = f.Drivers != null ? f.Drivers.FirstOrDefault(d => d.IsPlayer) : null;
+            string cls = player != null && !string.IsNullOrWhiteSpace(player.Class) ? player.Class : (f.PlayerClass ?? "");
+            string car = player != null && !string.IsNullOrWhiteSpace(player.CarName) ? player.CarName : (f.VehicleModel ?? "");
+            string key = player != null ? (player.VehicleKey ?? "") : "";
+            if (BrakingDatabase.IdentifyCategory(cls, car, key) != BrakeCategory.Lmgt3)
+                return 0;
+
+            string combined = ((car ?? "") + " " + (key ?? "") + " " + (f.VehicleModel ?? "")).ToLowerInvariant().Replace('_', ' ');
+            string clsLow = (cls ?? "").ToLowerInvariant();
+            bool explicitGt3 = clsLow.Contains("gt3") || BrakingDatabase.ContainsPhrase(combined, "gt3") || BrakingDatabase.ContainsPhrase(combined, "lmgt3");
+            if (!explicitGt3 && !string.IsNullOrWhiteSpace(clsLow))
+                return 0;
+
+            double rpm = 0;
+            if (BrakingDatabase.ContainsPhrase(combined, "aston")) rpm = 6950;
+            else if (BrakingDatabase.ContainsPhrase(combined, "bmw") || BrakingDatabase.ContainsPhrase(combined, "m4")) rpm = 7000;
+            else if (BrakingDatabase.ContainsPhrase(combined, "mercedes") || BrakingDatabase.ContainsPhrase(combined, "amg")) rpm = 7050;
+            else if (BrakingDatabase.ContainsPhrase(combined, "lexus") || BrakingDatabase.ContainsPhrase(combined, "rc f") || BrakingDatabase.ContainsPhrase(combined, "rcf")) rpm = 6950;
+            else if (BrakingDatabase.ContainsPhrase(combined, "ferrari") || BrakingDatabase.ContainsPhrase(combined, "296")) rpm = 7300;
+            else if (BrakingDatabase.ContainsPhrase(combined, "mclaren") || BrakingDatabase.ContainsPhrase(combined, "720s")) rpm = 7550;
+            else if (BrakingDatabase.ContainsPhrase(combined, "corvette") || BrakingDatabase.ContainsPhrase(combined, "z06") || BrakingDatabase.ContainsPhrase(combined, "chevrolet")) rpm = 7650;
+            else if (BrakingDatabase.ContainsPhrase(combined, "ford") || BrakingDatabase.ContainsPhrase(combined, "mustang")) rpm = 7950;
+            else if (BrakingDatabase.ContainsPhrase(combined, "lamborghini") || BrakingDatabase.ContainsPhrase(combined, "huracan") || BrakingDatabase.ContainsPhrase(combined, "huracán")) rpm = 8150;
+            else if (BrakingDatabase.ContainsPhrase(combined, "porsche") || BrakingDatabase.ContainsPhrase(combined, "911")) rpm = 8850;
+
+            if (rpm <= 0) return 0;
+            if (f.MaxRpm > 0) return Math.Min(rpm, f.MaxRpm * 0.99);
+            return rpm;
+        }
         public static double ShiftPoint(Frame f, double overrideRpm)
-        { return overrideRpm>0 ? overrideRpm : f.MaxRpm>0 ? f.MaxRpm*.96 : 0; }
+        {
+            if (overrideRpm > 0) return overrideRpm;
+            double gt3 = OptimalGt3ShiftRpm(f);
+            if (gt3 > 0) return gt3;
+            return f != null && f.MaxRpm > 0 ? f.MaxRpm * .96 : 0;
+        }
         public static bool ShiftNow(Frame f, double overrideRpm)
         {
             double point=ShiftPoint(f,overrideRpm);

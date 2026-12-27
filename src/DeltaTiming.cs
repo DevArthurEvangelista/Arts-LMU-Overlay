@@ -35,11 +35,20 @@ namespace Arthur.LmuOverlay
         static string Attr(string tag, string name)
         {
             string key = name + "=\"";
-            int i = tag.IndexOf(key, StringComparison.OrdinalIgnoreCase);
-            if (i < 0) return "";
-            i += key.Length;
-            int end = tag.IndexOf('"', i);
-            return end > i ? tag.Substring(i, end - i) : "";
+            int search = 0;
+            while (search < tag.Length)
+            {
+                int i = tag.IndexOf(key, search, StringComparison.OrdinalIgnoreCase);
+                if (i < 0) return "";
+                if (i == 0 || char.IsWhiteSpace(tag[i - 1]))
+                {
+                    int start = i + key.Length;
+                    int end = tag.IndexOf('"', start);
+                    return end > start ? tag.Substring(start, end - start) : "";
+                }
+                search = i + 1;
+            }
+            return "";
         }
 
         static double NumAttr(string tag, string name)
@@ -205,7 +214,26 @@ namespace Arthur.LmuOverlay
                 if (points.Count > 0 && s.Distance <= points[points.Count - 1].Distance) continue;
                 points.Add(new DeltaPoint { Distance = s.Distance, Time = s.Time });
             }
-            if (points.Count > 0) points[points.Count - 1].Time = lap.Info.Time;
+            if (points.Count >= 3 && lap.Info.Time > 1)
+            {
+                double rawEnd = points[points.Count - 1].Time;
+                double penult = points[points.Count - 2].Time;
+                if (rawEnd > lap.Info.Time || penult >= lap.Info.Time - 1e-5)
+                {
+                    double denom = Math.Max(rawEnd, penult + 1e-3);
+                    double scale = denom > 0 ? lap.Info.Time / denom : 1.0;
+                    for (int i = 1; i < points.Count - 1; i++)
+                        points[i].Time *= scale;
+                }
+                points[points.Count - 1].Time = lap.Info.Time;
+                for (int i = 1; i < points.Count - 1; i++)
+                {
+                    if (points[i].Time <= points[i - 1].Time) points[i].Time = points[i - 1].Time + 1e-4;
+                    double maxAllowed = lap.Info.Time - 1e-4 * (points.Count - 1 - i);
+                    if (points[i].Time > maxAllowed && maxAllowed > points[i - 1].Time) points[i].Time = maxAllowed;
+                }
+            }
+            else if (points.Count > 0) points[points.Count - 1].Time = lap.Info.Time;
             var result = new DeltaLap { Profile = p, Time = lap.Info.Time, Points = points.ToArray() };
             return result.IsValid() ? result : null;
         }
@@ -244,7 +272,7 @@ namespace Arthur.LmuOverlay
         double personalBestLap = -1, sessionBestLap = -1;
         int prevSector = -1, prevLaps = -1, prevTrackSteps = -1;
         double trackedLapStart = -1, prevCurS1 = -1, prevCurS2 = -1, prevEvalClock = -1;
-        bool s1Announced, s2Announced, prevLapInvalid, nextLapCarryPending, nextLapCarryAnnounced;
+        bool s1Announced, s2Announced, prevLapInvalid, prevUnscored, nextLapCarryPending, nextLapCarryAnnounced;
         bool investigatingTrackLimits, offTrackLatch, offTrackIncidentResolved, invHadPriorInvalid, invHitSlowSurface;
         double offTrackHoldSeconds, investigationRejoinClock = -1, invStartedClock = -1, lastInvalidationFlashClock = -10;
         double lastCleanTrackDelta = double.NaN, lastCleanTrackSpeed = double.NaN;
@@ -273,7 +301,7 @@ namespace Arthur.LmuOverlay
             personalBestLap = sessionBestLap = -1;
             prevSector = prevLaps = prevTrackSteps = -1;
             trackedLapStart = prevCurS1 = prevCurS2 = prevEvalClock = -1;
-            s1Announced = s2Announced = prevLapInvalid = nextLapCarryPending = nextLapCarryAnnounced = false;
+            s1Announced = s2Announced = prevLapInvalid = prevUnscored = nextLapCarryPending = nextLapCarryAnnounced = false;
             investigatingTrackLimits = offTrackLatch = offTrackIncidentResolved = invHadPriorInvalid = invHitSlowSurface = false;
             offTrackHoldSeconds = invMaxBeyondEdge = invOffThrottleSeconds = 0;
             investigationRejoinClock = invStartedClock = -1;
@@ -450,7 +478,7 @@ namespace Arthur.LmuOverlay
         {
             var ev = TrackLimitStewardEvent.ParseLatestForPlayer(f.ScoringStream, f.PlayerId, d.Name);
             if (ev == null) return null;
-            if (ev.Signature == lastProcessedStreamSignature && clock - lastProcessedStreamClock < 0.65)
+            if (ev.Signature == lastProcessedStreamSignature)
                 return null;
             lastProcessedStreamSignature = ev.Signature;
             lastProcessedStreamClock = clock;
@@ -534,6 +562,7 @@ namespace Arthur.LmuOverlay
                 prevCurS1 = d.CurrentSector1;
                 prevCurS2 = d.CurrentSector2;
                 prevLapInvalid = currentInvalid;
+                prevUnscored = unscored;
                 prevTrackSteps = f.TrackLimitsSteps;
                 prevEvalClock = clock;
                 lastCleanTrackDelta = liveComparisonDelta;
@@ -552,6 +581,7 @@ namespace Arthur.LmuOverlay
                 prevCurS1 = d.CurrentSector1;
                 prevCurS2 = d.CurrentSector2;
                 prevLapInvalid = currentInvalid;
+                prevUnscored = unscored;
                 prevTrackSteps = f.TrackLimitsSteps;
                 prevEvalClock = clock;
                 s1Announced = s2Announced = nextLapCarryPending = nextLapCarryAnnounced = false;
@@ -570,8 +600,8 @@ namespace Arthur.LmuOverlay
 
             if (crossedLine)
             {
-                // Finish line: only display VOLTA summary if the finished lap was VALID!
-                bool finishedLapWasInvalid = prevLapInvalid || d.LastLap <= 1.0;
+                // Finish line: only display VOLTA summary if the finished lap was VALID and scored!
+                bool finishedLapWasInvalid = prevLapInvalid || prevUnscored || d.LastLap <= 1.0;
                 if (!finishedLapWasInvalid)
                 {
                     double lapTime = d.LastLap;
@@ -919,6 +949,7 @@ namespace Arthur.LmuOverlay
             prevSector = d.Sector;
             prevLaps = d.Laps;
             prevLapInvalid = currentInvalid;
+            prevUnscored = unscored;
             prevTrackSteps = f.TrackLimitsSteps;
             if (d.CurrentSector1 > 0.5) prevCurS1 = d.CurrentSector1;
             if (d.CurrentSector2 > 0.5) prevCurS2 = d.CurrentSector2;
@@ -936,6 +967,7 @@ namespace Arthur.LmuOverlay
                 prevSector = d == null ? -1 : d.Sector;
                 prevLaps = d == null ? -1 : d.Laps;
                 prevLapInvalid = false;
+                prevUnscored = false;
                 nextLapCarryPending = nextLapCarryAnnounced = false;
                 investigatingTrackLimits = offTrackLatch = offTrackIncidentResolved = invHadPriorInvalid = invHitSlowSurface = false;
                 offTrackHoldSeconds = invMaxBeyondEdge = invOffThrottleSeconds = 0;

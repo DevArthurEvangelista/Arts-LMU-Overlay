@@ -54,7 +54,8 @@ namespace Arthur.LmuOverlay
                 {
                     var shadow = box;
                     shadow.Offset(Math.Max(1f, scale), Math.Max(1f, scale));
-                    g.DrawString(text, font, Brush(Color.FromArgb(215, 0, 0, 0)), shadow, sf);
+                    int shadowA = (int)Math.Round(215.0 * (c.A / 255.0));
+                    if (shadowA > 0) g.DrawString(text, font, Brush(Color.FromArgb(shadowA, 0, 0, 0)), shadow, sf);
                 }
                 g.DrawString(text, font, Brush(c), box, sf);
             }
@@ -65,54 +66,66 @@ namespace Arthur.LmuOverlay
         {
             Prepare(g);
             int cardH = WidgetSize(PanelKind.Delta).Height;
-            if (o.DeltaOpacity > 0 || unlocked)
-                Shell(g, 460, cardH, unlocked ? Math.Max(35, o.DeltaOpacity) : o.DeltaOpacity, unlocked);
+            int deltaOp = EffectiveOpacity(o.DeltaOpacity);
+            if (deltaOp > 0 || unlocked)
+                Shell(g, 460, cardH, unlocked ? Math.Max(35, deltaOp) : deltaOp, unlocked);
 
             int m = DeltaMode.Normalize(o.DeltaReference);
             var s = f.Delta;
-            double v = f.HasTelemetry && !f.Stale ? s.Values[m] : double.NaN;
+            double v = f.HasTelemetry && !f.Stale && s != null && s.Values != null && m < s.Values.Length ? s.Values[m] : double.NaN;
             bool live = Format.Finite(v);
             Color c = !live || Math.Abs(v) < .0005 ? Theme.Text : v < 0 ? Theme.Throttle : Theme.Brake;
 
-            if (unlocked) Text(g, "POSICIONAR · DELTA", 14, 0, 432, 18, 11, Theme.Text, true);
-            Text(g, live ? LearningFormat.Delta(v, 3) : "—", 12, 16, 436, 43, 36, c, true, true, StringAlignment.Center);
+            if (unlocked) Text(g, "POSICIONAR · DELTA", 14, 2, 432, 18, 10, Theme.Accent, true, false, StringAlignment.Near, .08f);
+            Text(g, live ? LearningFormat.Delta(v, 3) : "—", 12, 15, 436, 43, 36, c, true, true, StringAlignment.Center);
 
             float h = (float)Format.Clamp(o.DeltaThickness, 6, 28), y = 58 + (28 - h) / 2;
-            Box(g, Alpha(Color.Black, 165), 21, y - 1, 418, h+2, Math.Min(6, h / 2));
-            Box(g, Alpha(Theme.Grid, 210), 22, y, 416, h, Math.Min(5, h / 2));
+            // Technical sharp WEC broadcast delta rail with subtle quarter-scale ticks
+            Box(g, Alpha(Color.Black, 195), 20, y - 1, 420, h + 2, 0);
+            Box(g, Alpha(Theme.SurfaceRaised, 225), 21, y, 418, h, 0);
+            using (var trackBorder = new Pen(Alpha(Theme.Grid, 210), 1f))
+                g.DrawRectangle(trackBorder, 21, y, 418, h);
+            for (int tick = -3; tick <= 3; tick++)
+            {
+                if (tick == 0) continue;
+                float tx = 230 + tick * (208f / 4f);
+                Line(g, Alpha(Theme.Text, 55), tx, y + 1, tx, y + h - 1, 1f);
+            }
             if (live)
             {
                 float w = (float)(Format.Clamp(Math.Abs(v) / Math.Max(1, o.DeltaRange), 0, 1) * 208);
-                if (w > .1) Box(g, c, v < 0 ? 230 - w : 230, y, w, h, 2);
+                if (w > .1) Box(g, c, v < 0 ? 230 - w : 230, y + 1, w, Math.Max(1, h - 2), 0);
             }
-            // Subtle amber/red center tick when the current lap is invalidated, crisp white when valid
+            // Crisp amber center needle when the current lap is invalidated, bright white when valid
             bool lapInvalidNow = f.HasTelemetry && !f.Stale && (f.LapInvalid || (s != null && s.Invalid));
-            Line(g, lapInvalidNow ? Theme.Fuel : Theme.Text, 230, y - 2, 230, y + h + 2, 2.2f);
+            Line(g, lapInvalidNow ? Theme.Fuel : Theme.Text, 230, y - 3, 230, y + h + 3, 2.4f);
 
             double clock = s != null && s.Clock > 0 ? s.Clock : DeltaTracker.FlashClock(f);
             var flash = f.HasTelemetry && !f.Stale && s != null ? s.Flash : null;
             if (flash != null && flash.Active(clock))
             {
                 double fade = flash.OpacityFactor(clock);
-                int aBg = (int)Math.Round(235 * fade);
+                int aBg = (int)Math.Round(240 * fade);
                 int aFg = (int)Math.Round(255 * fade);
                 Color rawAccent = FlashAccent(flash.Grade);
                 Color accent = Alpha(rawAccent, aFg);
                 Color tagText = flash.Grade == DeltaFlashGrade.Red
                     ? Alpha(Color.White, aFg)
-                    : Alpha(Color.FromArgb(10, 14, 20), aFg);
+                    : Alpha(Color.FromArgb(11, 12, 15), aFg);
 
                 float px = 21, py = 94, pw = 418, ph = 50;
-                Box(g, Color.FromArgb(aBg, 10, 16, 24), px, py, pw, ph, 8);
-                using (var border = Rounded(px, py, pw, ph, 8))
-                using (var pen = new Pen(Alpha(rawAccent, (int)Math.Round(225 * fade)), 2f))
-                    g.DrawPath(pen, border);
+                using (var pill = PitGeometry.Chamfer(px, py, pw, ph, 10f, 0f))
+                {
+                    g.FillPath(Brush(Color.FromArgb(aBg, 11, 12, 15)), pill);
+                    using (var pen = new Pen(Alpha(rawAccent, (int)Math.Round(225 * fade)), 1.6f))
+                        g.DrawPath(pen, pill);
+                }
 
                 if (flash.IsStatusAlert)
                 {
                     float tagW = flash.Label.Length <= 3 ? 58 : flash.Label.Length >= 7 ? 102 : 92;
-                    Box(g, accent, px + 6, py + 6, tagW, ph - 12, 6);
-                    FlashMonoText(g, flash.Label, px + 6, py + 6, tagW, ph - 12, 18.5f, tagText, StringAlignment.Center, false);
+                    Box(g, accent, px + 5, py + 5, tagW, ph - 10, 2);
+                    FlashMonoText(g, flash.Label, px + 5, py + 5, tagW, ph - 10, 18.5f, tagText, StringAlignment.Center, false);
 
                     float bodyStart = px + tagW + 10;
                     float availW = pw - tagW - 18;
@@ -132,8 +145,8 @@ namespace Arthur.LmuOverlay
                 {
                     string tag = flash.IsLap ? "VOLTA" : flash.Label;
                     float tagW = flash.IsLap ? 92 : 66;
-                    Box(g, accent, px + 6, py + 6, tagW, ph - 12, 6);
-                    FlashMonoText(g, tag, px + 6, py + 6, tagW, ph - 12, 20f, tagText, StringAlignment.Center, false);
+                    Box(g, accent, px + 5, py + 5, tagW, ph - 10, 2);
+                    FlashMonoText(g, tag, px + 5, py + 5, tagW, ph - 10, 20f, tagText, StringAlignment.Center, false);
 
                     string mainTime = flash.IsLap ? Format.Lap(flash.Time) : LearningFormat.Seconds(flash.Time);
                     double safeDiff = Format.Finite(flash.Diff) ? flash.Diff : 0.0;

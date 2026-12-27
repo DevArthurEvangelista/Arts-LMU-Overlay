@@ -132,8 +132,8 @@ namespace Arthur.LmuOverlay
         {
             if(Volatile.Read(ref stopping)!=0) return;
             bool active=frame.Connected && !frame.ScoringStale && frame.Phase!=9 && !frame.Demo && frame.TrackLength>=100;
-            if(active && wasActive && frame.SessionKey==previousKey && frame.Elapsed>=previousTime && frame.ReadAt>=sampledAt && frame.ReadAt-sampledAt<.04) return;
-            if(active==wasActive && frame.SessionKey==previousKey && frame.Elapsed==previousTime) return;
+            if(!frame.TrainingReset && active && wasActive && frame.SessionKey==previousKey && frame.Elapsed>=previousTime && frame.ReadAt>=sampledAt && frame.ReadAt-sampledAt<.04) return;
+            if(!frame.TrainingReset && active==wasActive && frame.SessionKey==previousKey && frame.Elapsed==previousTime) return;
             wasActive=active;previousKey=frame.SessionKey;previousTime=frame.Elapsed;sampledAt=frame.ReadAt;
             Offer(LearningFrame.Capture(frame));
         }
@@ -201,7 +201,250 @@ namespace Arthur.LmuOverlay
         {
             if(Interlocked.Exchange(ref stopping,1)!=0) return;
             queue.CompleteAdding();
-            if(!worker.Join(4000) && log!=null) log("Aprendizado: disco não concluiu a gravação antes do encerramento",null);
+            if(worker.Join(4000)) queue.Dispose();
+            else if(log!=null) log("Aprendizado: disco não concluiu a gravação antes do encerramento",null);
+        }
+    }
+
+    [DataContract]
+    public sealed class LearningReferenceEntry
+    {
+        [DataMember] public string FileId="";
+        [DataMember] public string TrackName="";
+        [DataMember] public double TrackLengthMeters;
+        [DataMember] public int Category;
+        [DataMember] public bool IsWet;
+        [DataMember] public string Driver="";
+        [DataMember] public string Car="";
+        [DataMember] public double LapTime=-1;
+        [DataMember] public DateTime SavedUtc;
+        public override string ToString()
+        {
+            string cat = BrakingDatabase.CategoryName((BrakeCategory)Math.Max(0, Math.Min(4, Category)));
+            string cond = IsWet ? " · Molhado" : "";
+            return "★ REF .LD • " + (string.IsNullOrWhiteSpace(Driver) ? "Referência" : Driver) + " (" + Format.Lap(LapTime) + ") • " + cat + cond;
+        }
+    }
+
+    // Stores full imported MoTeC .ld reference laps (with GPS track line, pedals, steering, gear & sectors)
+    // so Análise de Voltas can overlay and replay your lap against the imported Track Best on any session!
+    public sealed class LearningReferenceStore
+    {
+        public static string DefaultDirectory
+        {
+            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ArthurLMUOverlay", "ReferenciasVoltas"); }
+        }
+
+        public readonly string DirectoryPath;
+        static readonly object WriteGate = new object();
+
+        public LearningReferenceStore(string directory) { DirectoryPath = directory; }
+        public static LearningReferenceStore Default { get { return new LearningReferenceStore(DefaultDirectory); } }
+
+        static DataContractSerializer Serializer<T>()
+        { return new DataContractSerializer(typeof(T), new DataContractSerializerSettings { MaxItemsInObjectGraph = 1500000 }); }
+
+        static string ReferenceKey(string trackName, double trackLength, BrakeCategory category, bool isWet)
+        {
+            string canon = BrakingDatabase.CanonicalCircuitId(trackName);
+            if (string.IsNullOrEmpty(canon)) canon = "track";
+            int bucket = Format.Finite(trackLength) && trackLength > 0 ? (int)(Math.Round(trackLength / 10.0) * 10) : 0;
+            return canon + "_" + bucket.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                + "_" + ((int)category).ToString(System.Globalization.CultureInfo.InvariantCulture)
+                + "_" + (isWet ? "wet" : "dry");
+        }
+
+        static void WriteAtomic<T>(string path, T value, bool compress)
+        {
+            string dir = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            string tmp = path + ".tmp." + Guid.NewGuid().ToString("N").Substring(0, 8);
+            try
+            {
+                using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+                {
+                    if (compress)
+                        using (var gz = new GZipStream(fs, CompressionMode.Compress, true))
+                            Serializer<T>().WriteObject(gz, value);
+                    else
+                        Serializer<T>().WriteObject(fs, value);
+                    fs.Flush(true);
+                }
+                if (File.Exists(path)) File.Replace(tmp, path, null, true);
+                else File.Move(tmp, path);
+            }
+            finally
+            {
+                try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+            }
+        }
+
+        static bool IsValidFileId(string fileId)
+        {
+            if (string.IsNullOrWhiteSpace(fileId) || fileId.Length > 120) return false;
+            if (fileId.Contains("..") || fileId.Contains("/") || fileId.Contains("\\") || fileId.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) return false;
+            return true;
+        }
+
+        string ResolveSafePath(string fileId, string ext)
+        {
+            if (!IsValidFileId(fileId)) throw new InvalidDataException("Identificador de referência inválido.");
+            string fullRoot = Path.GetFullPath(DirectoryPath);
+            string fullPath = Path.GetFullPath(Path.Combine(fullRoot, fileId + ext));
+            if (!fullPath.StartsWith(fullRoot.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Caminho de referência inválido.");
+            return fullPath;
+        }
+
+        static T ReadFile<T>(string path, bool compressed)
+        {
+            var info = new FileInfo(path);
+            if (info.Length > (compressed ? 24 * 1024 * 1024 : 128 * 1024))
+                throw new InvalidDataException("Referência excede tamanho permitido.");
+            using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (var stream = compressed ? (Stream)new GZipStream(fs, CompressionMode.Decompress) : fs)
+            using (var xml = XmlReader.Create(stream, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, MaxCharactersInDocument = compressed ? 64 * 1024 * 1024 : 128 * 1024 }))
+                return (T)Serializer<T>().ReadObject(xml);
+        }
+
+        public bool SaveReferenceLap(LearningLap lap, BrakeCategory category, bool isWet, bool overwriteSlower)
+        {
+            if (lap == null || lap.Session == null || lap.Info == null || lap.Samples == null || lap.Samples.Length < 40 || lap.Samples.Length > 100001)
+                return false;
+            if (!Format.Finite(lap.Session.Length) || lap.Session.Length < 500 || !Format.Finite(lap.Info.Time) || lap.Info.Time <= 15.0)
+                return false;
+
+            string canon = BrakingDatabase.CanonicalCircuitId(lap.Session.Track);
+            if (string.IsNullOrEmpty(canon)) return false;
+            string fileId = ReferenceKey(lap.Session.Track, lap.Session.Length, category, isWet);
+            lock (WriteGate)
+            {
+                try
+                {
+                    Directory.CreateDirectory(DirectoryPath);
+                    // Clean sibling bucket duplicates within +/-LayoutMatchToleranceMeters and enforce overwriteSlower accurately!
+                    var siblingXmls = new List<string>();
+                    foreach (string otherXml in Directory.EnumerateFiles(DirectoryPath, "*.xml"))
+                    {
+                        try
+                        {
+                            var prev = ReadFile<LearningReferenceEntry>(otherXml, false);
+                            if (prev == null || prev.Category != (int)category || prev.IsWet != isWet) continue;
+                            if (BrakingDatabase.CanonicalCircuitId(prev.TrackName) != canon) continue;
+                            if (!Format.Finite(prev.TrackLengthMeters) || Math.Abs(prev.TrackLengthMeters - lap.Session.Length) > BrakingDatabase.LayoutMatchToleranceMeters) continue;
+                            if (!overwriteSlower && prev.LapTime > 10.0 && lap.Info.Time >= prev.LapTime - 0.01)
+                                return false;
+                            if (!string.Equals(Path.GetFileNameWithoutExtension(otherXml), fileId, StringComparison.OrdinalIgnoreCase))
+                                siblingXmls.Add(otherXml);
+                        }
+                        catch { }
+                    }
+
+                    string xmlPath = ResolveSafePath(fileId, ".xml");
+                    string lapPath = ResolveSafePath(fileId, ".lap.gz");
+                    var entry = new LearningReferenceEntry
+                    {
+                        FileId = fileId,
+                        TrackName = lap.Session.Track,
+                        TrackLengthMeters = Math.Round(lap.Session.Length, 1),
+                        Category = (int)category,
+                        IsWet = isWet,
+                        Driver = lap.Info.Driver ?? "",
+                        Car = lap.Info.Car ?? "",
+                        LapTime = Math.Round(lap.Info.Time, 3),
+                        SavedUtc = DateTime.UtcNow
+                    };
+                    WriteAtomic(lapPath, lap, true);
+                    WriteAtomic(xmlPath, entry, false);
+
+                    for (int i = 0; i < siblingXmls.Count; i++)
+                    {
+                        try
+                        {
+                            string sx = siblingXmls[i];
+                            string sl = Path.ChangeExtension(sx, ".lap.gz");
+                            if (File.Exists(sx)) File.Delete(sx);
+                            if (File.Exists(sl)) File.Delete(sl);
+                        }
+                        catch { }
+                    }
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    if (!LearningStore.Recoverable(ex)) throw;
+                    return false;
+                }
+            }
+        }
+
+        public LearningReferenceEntry[] ListForTrack(string trackName, double trackLengthMeters)
+        {
+            var result = new List<LearningReferenceEntry>();
+            if (!Directory.Exists(DirectoryPath) || string.IsNullOrWhiteSpace(trackName)) return result.ToArray();
+            string canon = BrakingDatabase.CanonicalCircuitId(trackName);
+            if (string.IsNullOrEmpty(canon)) return result.ToArray();
+            lock (WriteGate)
+            {
+                foreach (string xmlPath in Directory.EnumerateFiles(DirectoryPath, "*.xml"))
+                {
+                    try
+                    {
+                        string expectedId = Path.GetFileNameWithoutExtension(xmlPath);
+                        if (!IsValidFileId(expectedId)) continue;
+                        var entry = ReadFile<LearningReferenceEntry>(xmlPath, false);
+                        if (entry == null || !string.Equals(entry.FileId, expectedId, StringComparison.OrdinalIgnoreCase)) continue;
+                        if (!File.Exists(ResolveSafePath(expectedId, ".lap.gz"))) continue;
+                        if (BrakingDatabase.CanonicalCircuitId(entry.TrackName) != canon) continue;
+                        if (!Format.Finite(entry.TrackLengthMeters) || entry.TrackLengthMeters <= 0) continue;
+                        if (Format.Finite(trackLengthMeters) && trackLengthMeters > 0
+                            && Math.Abs(entry.TrackLengthMeters - trackLengthMeters) > BrakingDatabase.LayoutMatchToleranceMeters)
+                            continue;
+                        result.Add(entry);
+                    }
+                    catch (Exception ex) { if (!LearningStore.Recoverable(ex)) throw; }
+                }
+            }
+            return result.OrderBy(x => x.Category).ThenBy(x => x.IsWet ? 1 : 0).ThenBy(x => x.LapTime).ToArray();
+        }
+
+        public LearningReferenceEntry[] ListAll()
+        {
+            var result = new List<LearningReferenceEntry>();
+            if (!Directory.Exists(DirectoryPath)) return result.ToArray();
+            lock (WriteGate)
+            {
+                foreach (string xmlPath in Directory.EnumerateFiles(DirectoryPath, "*.xml"))
+                {
+                    try
+                    {
+                        string expectedId = Path.GetFileNameWithoutExtension(xmlPath);
+                        if (!IsValidFileId(expectedId)) continue;
+                        var entry = ReadFile<LearningReferenceEntry>(xmlPath, false);
+                        if (entry == null || !string.Equals(entry.FileId, expectedId, StringComparison.OrdinalIgnoreCase)) continue;
+                        if (!File.Exists(ResolveSafePath(expectedId, ".lap.gz"))) continue;
+                        result.Add(entry);
+                    }
+                    catch (Exception ex) { if (!LearningStore.Recoverable(ex)) throw; }
+                }
+            }
+            return result.OrderBy(x => x.TrackName).ThenBy(x => x.Category).ThenBy(x => x.LapTime).ToArray();
+        }
+
+        public LearningLap LoadReference(string fileId)
+        {
+            string path = ResolveSafePath(fileId, ".lap.gz");
+            LearningLap lap;
+            lock (WriteGate)
+            {
+                if (!File.Exists(path)) throw new FileNotFoundException("Referência não encontrada.", path);
+                lap = ReadFile<LearningLap>(path, true);
+            }
+            if (lap == null || lap.Session == null || lap.Info == null || lap.Samples == null || lap.Samples.Length < 20 || lap.Samples.Length > 100001)
+                throw new InvalidDataException("Referência corrompida ou incompleta.");
+            if (lap.Samples.Any(p => p == null || !Format.Finite(p.Time) || p.Time < 0 || !Format.Finite(p.Distance)))
+                throw new InvalidDataException("Referência contém amostras inválidas.");
+            return lap;
         }
     }
 }

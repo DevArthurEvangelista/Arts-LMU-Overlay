@@ -75,12 +75,14 @@ namespace Arthur.LmuOverlay
     {
         readonly object gate=new object();readonly CancellationTokenSource stop=new CancellationTokenSource();
         readonly Action<string,Exception> log;
-        List<PenaltyRow> latest;DateTime received;
+        List<PenaltyRow> latest;DateTime received,lastLogged;
         ClientWebSocket socket;bool started,disposed;string key="";int generation;
-        public string Status="Punições: contagem do jogo; aguardando detalhes.";
+        volatile bool gameConnected;
+        public volatile string Status="Punições: contagem do jogo; aguardando detalhes.";
         public PenaltyService(Action<string,Exception> logger) { log=logger; }
         public void Apply(Frame frame)
         {
+            gameConnected=frame!=null && frame.Connected;
             lock(gate)
             {
                 if(key!=frame.SessionKey || !frame.Connected) { key=frame.SessionKey;generation++;latest=null; }
@@ -92,49 +94,70 @@ namespace Arthur.LmuOverlay
         {
             while(!stop.IsCancellationRequested)
             {
+                if(!gameConnected)
+                {
+                    try { await Task.Delay(1000,stop.Token).ConfigureAwait(false); } catch(OperationCanceledException) { return; }
+                    continue;
+                }
                 try
                 {
                     using(var client=new ClientWebSocket())
                     {
                         client.Options.Proxy=null;client.Options.KeepAliveInterval=TimeSpan.FromSeconds(10);
                         lock(gate) { if(disposed) return;socket=client; }
-                        using(var timeout=CancellationTokenSource.CreateLinkedTokenSource(stop.Token))
-                        { timeout.CancelAfter(2000);await client.ConnectAsync(new Uri("ws://127.0.0.1:6398/websocket/ui"),timeout.Token).ConfigureAwait(false); }
-                        byte[] subscription=Encoding.UTF8.GetBytes("{\"messageType\":\"SUB\",\"topic\":\"LiveStandings\"}");
-                        await client.SendAsync(new ArraySegment<byte>(subscription),WebSocketMessageType.Text,true,stop.Token).ConfigureAwait(false);
-                        var buffer=new byte[16384];
-                        while(!stop.IsCancellationRequested && client.State==WebSocketState.Open)
+                        try
                         {
-                            int version;lock(gate) version=generation;
-                            using(var data=new MemoryStream())
                             using(var timeout=CancellationTokenSource.CreateLinkedTokenSource(stop.Token))
+                            { timeout.CancelAfter(2000);await client.ConnectAsync(new Uri("ws://127.0.0.1:6398/websocket/ui"),timeout.Token).ConfigureAwait(false); }
+                            byte[] subscription=Encoding.UTF8.GetBytes("{\"messageType\":\"SUB\",\"topic\":\"LiveStandings\"}");
+                            using(var sendTimeout=CancellationTokenSource.CreateLinkedTokenSource(stop.Token))
+                            { sendTimeout.CancelAfter(2000);await client.SendAsync(new ArraySegment<byte>(subscription),WebSocketMessageType.Text,true,sendTimeout.Token).ConfigureAwait(false); }
+                            var buffer=new byte[16384];
+                            while(!stop.IsCancellationRequested && gameConnected && client.State==WebSocketState.Open)
                             {
-                                timeout.CancelAfter(5000);WebSocketReceiveResult part;
-                                do
+                                int version;lock(gate) version=generation;
+                                using(var data=new MemoryStream())
+                                using(var timeout=CancellationTokenSource.CreateLinkedTokenSource(stop.Token))
                                 {
-                                    part=await client.ReceiveAsync(new ArraySegment<byte>(buffer),timeout.Token).ConfigureAwait(false);
-                                    if(part.MessageType==WebSocketMessageType.Close) throw new IOException("Canal de punições fechado.");
-                                    if(part.MessageType!=WebSocketMessageType.Text) throw new InvalidDataException("Mensagem de punições inválida.");
-                                    if(data.Length+part.Count>2*1024*1024) throw new InvalidDataException("Mensagem de punições excede o limite.");
-                                    data.Write(buffer,0,part.Count);
-                                } while(!part.EndOfMessage);
-                                var rows=PenaltyMessage.Parse(data.ToArray());
-                                if(rows!=null) lock(gate) if(version==generation && !disposed)
-                                { latest=rows;received=DateTime.UtcNow;Status="Punições: detalhes do jogo disponíveis (DT / SG / T)."; }
+                                    timeout.CancelAfter(5000);WebSocketReceiveResult part;
+                                    do
+                                    {
+                                        part=await client.ReceiveAsync(new ArraySegment<byte>(buffer),timeout.Token).ConfigureAwait(false);
+                                        if(part.MessageType==WebSocketMessageType.Close) throw new IOException("Canal de punições fechado.");
+                                        if(part.MessageType!=WebSocketMessageType.Text) throw new InvalidDataException("Mensagem de punições inválida.");
+                                        if(data.Length+part.Count>2*1024*1024) throw new InvalidDataException("Mensagem de punições excede o limite.");
+                                        data.Write(buffer,0,part.Count);
+                                    } while(!part.EndOfMessage);
+                                    var rows=PenaltyMessage.Parse(data.ToArray());
+                                    if(rows!=null) lock(gate) if(version==generation && !disposed)
+                                    { latest=rows;received=DateTime.UtcNow;Status="Punições: detalhes do jogo disponíveis (DT / SG / T)."; }
+                                }
                             }
                         }
+                        finally { lock(gate) socket=null; }
                     }
                 }
                 catch(Exception ex)
                 {
                     if(ex is OutOfMemoryException) throw;
                     lock(gate) { latest=null;Status="Punições: mostrando a contagem quando o tipo não está disponível."; }
-                    if(!stop.IsCancellationRequested && log!=null) log("Detalhes de punições indisponíveis; contagem preservada",ex);
+                    DateTime nowUtc=DateTime.UtcNow;
+                    if(!stop.IsCancellationRequested && gameConnected && log!=null && (nowUtc-lastLogged).TotalSeconds>=60)
+                    { lastLogged=nowUtc;log("Detalhes de punições indisponíveis; contagem preservada",ex); }
                 }
-                finally { lock(gate) socket=null; }
                 try { await Task.Delay(3000,stop.Token).ConfigureAwait(false); } catch(OperationCanceledException) { return; }
             }
         }
-        public void Dispose() { lock(gate) { disposed=true;stop.Cancel();if(socket!=null) socket.Abort();latest=null; } }
+        public void Dispose()
+        {
+            lock(gate)
+            {
+                if(disposed) return;
+                disposed=true;
+                try { stop.Cancel(); } catch(ObjectDisposedException) { }
+                if(socket!=null) { try { socket.Abort(); } catch(ObjectDisposedException) { } catch { } }
+                latest=null;
+            }
+        }
     }
 }

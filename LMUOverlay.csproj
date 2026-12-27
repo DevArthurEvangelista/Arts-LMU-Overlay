@@ -9,7 +9,7 @@
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <ApplicationIcon>assets/App.ico</ApplicationIcon>
     <ApplicationManifest>src/app.manifest</ApplicationManifest>
-    <Version>0.13.4</Version>
+    <Version>0.14.0</Version>
     <Description>Overlay local de pedais, motor e classificação para Le Mans Ultimate.</Description>
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
     <Deterministic>true</Deterministic>
@@ -22,6 +22,7 @@
     <EmbeddedResource Include="assets/Flags.zip" LogicalName="Flags.zip" />
     <EmbeddedResource Include="assets/BrandLogo.png" LogicalName="BrandLogo.png" />
     <EmbeddedResource Include="assets/CarLogos.zip" LogicalName="CarLogos.zip" />
+    <EmbeddedResource Include="assets/TyreIcons.zip" LogicalName="TyreIcons.zip" />
     <Reference Include="System.Windows.Forms" />
     <Reference Include="System.Runtime.Serialization" />
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />

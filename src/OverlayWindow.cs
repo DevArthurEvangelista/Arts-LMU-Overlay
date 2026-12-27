@@ -11,6 +11,7 @@ namespace Arthur.LmuOverlay
     {
         [StructLayout(LayoutKind.Sequential)] internal struct Point { public int X,Y; public Point(int x,int y) { X=x;Y=y; } }
         [StructLayout(LayoutKind.Sequential)] internal struct Size { public int Width,Height; public Size(int w,int h) { Width=w;Height=h; } }
+        [StructLayout(LayoutKind.Sequential)] internal struct Rect { public int Left,Top,Right,Bottom; }
         [StructLayout(LayoutKind.Sequential,Pack=1)] internal struct Blend { public byte Op,Flags,Alpha,Format; }
         [DllImport("user32.dll")] internal static extern int GetWindowLong(IntPtr h,int index);
         [DllImport("user32.dll")] internal static extern int SetWindowLong(IntPtr h,int index,int value);
@@ -20,6 +21,54 @@ namespace Arthur.LmuOverlay
         [DllImport("user32.dll")] internal static extern IntPtr GetForegroundWindow();
         [DllImport("user32.dll")] internal static extern uint GetWindowThreadProcessId(IntPtr h,out uint processId);
         [DllImport("user32.dll")] internal static extern bool IsIconic(IntPtr h);
+        [DllImport("user32.dll")] internal static extern bool IsWindow(IntPtr h);
+        [DllImport("user32.dll")] internal static extern bool IsWindowVisible(IntPtr h);
+        [DllImport("user32.dll")] internal static extern bool GetWindowRect(IntPtr h,out Rect rect);
+        [DllImport("user32.dll")] internal static extern bool GetClientRect(IntPtr h,out Rect rect);
+        [DllImport("user32.dll")] internal static extern bool ClientToScreen(IntPtr h,ref Point pt);
+        [DllImport("user32.dll")] internal static extern IntPtr GetAncestor(IntPtr h,uint flags);
+        [DllImport("user32.dll",CharSet=CharSet.Unicode)] internal static extern int GetClassName(IntPtr h,System.Text.StringBuilder text,int count);
+        [DllImport("user32.dll",CharSet=CharSet.Unicode)] internal static extern int GetWindowText(IntPtr h,System.Text.StringBuilder text,int count);
+        [DllImport("kernel32.dll",SetLastError=true)] internal static extern IntPtr OpenProcess(uint access,bool inherit,uint pid);
+        [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)] internal static extern bool QueryFullProcessImageName(IntPtr process,uint flags,System.Text.StringBuilder path,ref uint size);
+        [DllImport("kernel32.dll",SetLastError=true)] internal static extern bool CloseHandle(IntPtr h);
+        internal static string QueryProcessImageName(uint pid)
+        {
+            if(pid==0) return "";
+            IntPtr h=OpenProcess(0x1000,false,pid); // PROCESS_QUERY_LIMITED_INFORMATION (works even under EAC)
+            if(h==IntPtr.Zero) return "";
+            try
+            {
+                var sb=new System.Text.StringBuilder(512);
+                uint size=(uint)sb.Capacity;
+                return QueryFullProcessImageName(h,0,sb,ref size) ? sb.ToString() : "";
+            }
+            finally { CloseHandle(h); }
+        }
+        internal static string GetWindowClass(IntPtr h)
+        {
+            if(h==IntPtr.Zero) return "";
+            var sb=new System.Text.StringBuilder(128);
+            int n=GetClassName(h,sb,sb.Capacity);
+            return n>0 ? sb.ToString(0,n) : "";
+        }
+        internal static string GetWindowTitle(IntPtr h)
+        {
+            if(h==IntPtr.Zero) return "";
+            var sb=new System.Text.StringBuilder(256);
+            int n=GetWindowText(h,sb,sb.Capacity);
+            return n>0 ? sb.ToString(0,n) : "";
+        }
+        internal static bool IsShellOrDesktopWindow(IntPtr h)
+        {
+            if(h==IntPtr.Zero) return true;
+            string cls=GetWindowClass(h);
+            return string.Equals(cls,"Progman",StringComparison.OrdinalIgnoreCase)
+                || string.Equals(cls,"WorkerW",StringComparison.OrdinalIgnoreCase)
+                || string.Equals(cls,"Shell_TrayWnd",StringComparison.OrdinalIgnoreCase)
+                || string.Equals(cls,"Shell_SecondaryTrayWnd",StringComparison.OrdinalIgnoreCase)
+                || string.Equals(cls,"NotifyIconOverflowWindow",StringComparison.OrdinalIgnoreCase);
+        }
         [DllImport("user32.dll")] internal static extern IntPtr GetWindow(IntPtr h,uint cmd);
         [DllImport("user32.dll")] internal static extern bool ShowWindow(IntPtr h,int command);
         [DllImport("user32.dll",CharSet=CharSet.Unicode)] internal static extern uint RegisterWindowMessage(string name);
@@ -76,7 +125,7 @@ namespace Arthur.LmuOverlay
     public sealed class OverlayWindow : Form
     {
         public readonly PanelKind Kind;
-        bool pedals { get { return Kind==PanelKind.Pedals; } }
+        bool pedals { get { return Kind==PanelKind.Pedals || Kind==PanelKind.PedalTelemetry || Kind==PanelKind.PedalWheel || Kind==PanelKind.PedalGear; } }
         readonly Painter painter=new Painter();
         readonly Controller controller;
         bool locked=true,dragging,visibilityRequested;
@@ -93,22 +142,36 @@ namespace Arthur.LmuOverlay
         public PanelAppearance Appearance=new PanelAppearance();
         public Size DesignSize
         {
-            get { return pedals ? new Size(Painter.PedalsWidth,Painter.PedalsHeight) : Kind==PanelKind.Standings ?
-                new Size(Painter.TableWidth,Painter.TableHeight(controller.Current,true)) : Painter.WidgetSize(Kind); }
+            get
+            {
+                if(Kind==PanelKind.Pedals) return Painter.PedalsDesignSize(controller.Options);
+                if(Kind==PanelKind.PedalTelemetry || Kind==PanelKind.PedalWheel || Kind==PanelKind.PedalGear)
+                    return Painter.PedalModuleSize(Kind,controller.Options);
+                if(Kind==PanelKind.Standings)
+                    return new Size(Painter.TableWidth,Painter.TableHeight(controller.Current,controller.Options.OnlyMyClass));
+                return Painter.WidgetSize(Kind);
+            }
         }
-        public event Action PositionCommitted;
+        public event Action<OverlayWindow> PositionCommitted;
         public bool Locked
         {
             get { return locked; }
-            set { locked=value; Cursor=value ? Cursors.Default : Cursors.SizeAll; if(IsHandleCreated) ApplyStyles(); DrawFrame(); }
+            set
+            {
+                locked=value;
+                if(value && dragging) { dragging=false; Capture=false; resizeEdges=0; }
+                Cursor=value ? Cursors.Default : Cursors.SizeAll;
+                if(IsHandleCreated) ApplyStyles();
+                DrawFrame();
+            }
         }
         public OverlayWindow(Controller owner,PanelKind kind)
         {
-            controller=owner;Kind=kind;string[] names={"Pedais e motor","Classificação","Lap timer","Pneus","Combustível","Mapa","Delta central"};Text=AppInfo.Name+" • "+names[(int)kind];
+            controller=owner;Kind=kind;string[] names={"Pedais e motor","Classificação","Lap timer","Pneus","Combustível","Mapa","Delta central","Assistente de frenagem","Telemetria 10 s e pedais","Volante e RPM","Marcha e limitador"};Text=AppInfo.Name+" • "+names[(int)kind];
             AccessibleName=Text; FormBorderStyle=FormBorderStyle.None; ShowInTaskbar=false;
             TopMost=true; StartPosition=FormStartPosition.Manual; AutoScaleMode=AutoScaleMode.None; KeyPreview=true;
         }
-        protected override bool ShowWithoutActivation { get { return locked; } }
+        protected override bool ShowWithoutActivation { get { return true; } }
         protected override CreateParams CreateParams
         {
             get { var cp=base.CreateParams; cp.ExStyle|=0x80|0x80000; if(locked) cp.ExStyle|=0x20|0x08000000; return cp; }
@@ -120,12 +183,22 @@ namespace Arthur.LmuOverlay
             Win32.SetWindowLong(Handle,-20,locked ? s|0x20|0x08000000 : s&~(0x20|0x08000000));
             Win32.SetWindowPos(Handle,new IntPtr(-1),0,0,0,0,0x33);
         }
-        public void FitSize()
+        Rectangle MonitorBoundsFor(Point location, Size size)
         {
-            var design=DesignSize;int w=design.Width,h=design.Height;var minimum=PanelSizing.Minimum(design);
-            var area=Screen.FromPoint(Location).WorkingArea;
-            var desired=PanelSizing.Fit(PreferredWidth>0 ? PreferredWidth : (int)(w*ScaleValue),PreferredHeight>0 ? PreferredHeight : (int)(h*ScaleValue),
-                minimum.Width,minimum.Height,area.Width,area.Height);
+            var center=new Point(location.X+Math.Max(0,size.Width/2),location.Y+Math.Max(0,size.Height/2));
+            return Screen.FromPoint(center).Bounds;
+        }
+        public void FitSize() { FitSize(null); }
+        public void FitSize(Rectangle? targetBounds)
+        {
+            if(IsDisposed || (IsHandleCreated && Win32.IsIconic(Handle))) return;
+            var design=DesignSize;int w=Math.Max(1,design.Width),h=Math.Max(1,design.Height);var minimum=PanelSizing.Minimum(design);
+            var area=targetBounds.HasValue && targetBounds.Value.Width>0 && targetBounds.Value.Height>0 ? targetBounds.Value : MonitorBoundsFor(Location,Size);
+            int targetW=PreferredWidth>0 ? PreferredWidth : (int)Math.Round(w*ScaleValue);
+            int targetH=PreferredHeight>0 ? PreferredHeight : (int)Math.Round(h*ScaleValue);
+            if(Kind==PanelKind.Standings && PreferredWidth>0 && PreferredHeight<=0)
+                targetH=(int)Math.Round(h*(targetW/(double)w));
+            var desired=PanelSizing.Fit(targetW,targetH,minimum.Width,minimum.Height,area.Width,area.Height);
             if(ClientSize!=desired) ClientSize=desired;
             renderScaleX=ClientSize.Width/(double)w;renderScaleY=ClientSize.Height/(double)h;
             KeepOnScreen();
@@ -134,8 +207,8 @@ namespace Arthur.LmuOverlay
         { PreferredWidth=size.Width;PreferredHeight=size.Height;FitSize();Commit(); }
         public void KeepOnScreen()
         {
-            var r=Screen.FromPoint(Location).WorkingArea;
-            Location=new Point(Math.Max(r.Left,Math.Min(r.Right-Width,Left)),Math.Max(r.Top,Math.Min(r.Bottom-Height,Top)));
+            var r=MonitorBoundsFor(Location,Size);
+            Location=OverlayMonitorMap.Clamp(Location,Size,r);
         }
         public void ResetSurface()
         {
@@ -154,18 +227,21 @@ namespace Arthur.LmuOverlay
             if(!show) { if(Visible) Hide();return; }
             // Never reopen a card over a shell popup or a key-capture dialog.
             if(controller.WindowInteractionPaused) return;
-            if(!Visible) { Show();DrawFrame(); }
+            if(!Visible) { Show();Win32.SetWindowPos(Handle,new IntPtr(-1),0,0,0,0,0x213);DrawFrame(); }
         }
         public void EnsureVisible()
         {
             if(IsDisposed || !visibilityRequested || controller.WindowInteractionPaused) return;
-            if(!Visible) Show();
-            if(Win32.IsIconic(Handle)) Win32.ShowWindow(Handle,4);
+            bool needDraw=false;
+            if(!Visible) { Show();needDraw=true; }
+            if(Win32.IsIconic(Handle)) { Win32.ShowWindow(Handle,4);needDraw=true; }
             Win32.SetWindowPos(Handle,new IntPtr(-1),0,0,0,0,0x213); // no activation, owner reorder, move or size
+            if(needDraw) DrawFrame();
         }
         public void DrawFrame()
         {
             if(drawing || controller.WindowInteractionPaused || !Visible || !IsHandleCreated || IsDisposed || !retry.Ready(controller.Now)) return;
+            if(Width<=0 || Height<=0 || Win32.IsIconic(Handle) || !Format.Finite(renderScaleX) || !Format.Finite(renderScaleY) || renderScaleX<=0 || renderScaleY<=0) return;
             drawing=true;
             try
             {
@@ -176,9 +252,10 @@ namespace Arthur.LmuOverlay
                 {
                     g.Clear(Color.Transparent);g.ScaleTransform((float)renderScaleX,(float)renderScaleY);
                     painter.Appearance=Appearance;
-                    if(pedals) painter.Pedals(g,controller.Display,controller.History,controller.Now,controller.Options,!locked);
-                    else if(Kind==PanelKind.Standings) painter.Standings(g,controller.Current,controller.Options,!locked);
-                    else painter.Widget(g,Kind,Kind==PanelKind.Delta ? controller.Display : controller.Current,controller.Options,!locked);
+                    bool editing = !locked || controller.IsEditingAppearance(Kind);
+                    if(pedals) painter.PedalModule(g,Kind,controller.Display,controller.History,controller.Now,controller.Options,editing);
+                    else if(Kind==PanelKind.Standings) painter.Standings(g,controller.Current,controller.Options,editing);
+                    else painter.Widget(g,Kind,Kind==PanelKind.Delta ? controller.Display : controller.Current,controller.Options,editing);
                     if(!locked)
                     {
                         g.ResetTransform();
@@ -195,7 +272,7 @@ namespace Arthur.LmuOverlay
             }
             catch(Exception ex)
             {
-                if(!(ex is ExternalException) && !(ex is ArgumentException)) throw;
+                if(!(ex is ExternalException) && !(ex is ArgumentException) && !(ex is OutOfMemoryException) && !(ex is OverflowException) && !(ex is InvalidOperationException)) throw;
                 retry.Failed(controller.Now);RenderStatus="Reajustando "+(pedals ? "pedais" : "tabela")+" à janela do jogo";
                 controller.ReportRecoverable(RenderStatus,ex);ResetSurface();
             }
@@ -221,10 +298,15 @@ namespace Arthur.LmuOverlay
                 if(resizeEdges!=0)
                 {
                     var rect=PanelSizing.Resize(new Rectangle(dragLocation,dragSize),new Point(MousePosition.X-dragMouse.X,MousePosition.Y-dragMouse.Y),
-                        resizeEdges,PanelSizing.Minimum(DesignSize),Screen.FromPoint(dragLocation).WorkingArea);
+                        resizeEdges,PanelSizing.Minimum(DesignSize),MonitorBoundsFor(dragLocation,dragSize));
                     PreferredWidth=rect.Width;PreferredHeight=rect.Height;Location=rect.Location;FitSize();
                 }
-                else Location=new Point(dragLocation.X+MousePosition.X-dragMouse.X,dragLocation.Y+MousePosition.Y-dragMouse.Y);
+                else
+                {
+                    var next=new Point(dragLocation.X+MousePosition.X-dragMouse.X,dragLocation.Y+MousePosition.Y-dragMouse.Y);
+                    Location=next;
+                }
+                Win32.SetWindowPos(Handle,new IntPtr(-1),0,0,0,0,0x213);
                 DrawFrame();
             }
         }
@@ -234,7 +316,7 @@ namespace Arthur.LmuOverlay
         }
         protected override void OnMouseCaptureChanged(EventArgs e)
         { base.OnMouseCaptureChanged(e);if(dragging && !Capture) { dragging=false;Commit(); } }
-        void Commit() { KeepOnScreen();if(PreferredWidth>0) PreferredWidth=Width;if(PreferredHeight>0) PreferredHeight=Height;if(PositionCommitted!=null) PositionCommitted(); DrawFrame(); }
+        void Commit() { KeepOnScreen();if(PreferredWidth>0) PreferredWidth=Width;if(PreferredHeight>0) PreferredHeight=Height;if(PositionCommitted!=null) PositionCommitted(this); DrawFrame(); }
         protected override void OnMouseWheel(MouseEventArgs e)
         { base.OnMouseWheel(e);if(!locked) { double ratio=e.Delta>0 ? 1.05 : 1/1.05;PreferredWidth=(int)(Width*ratio);PreferredHeight=(int)(Height*ratio);FitSize();Commit(); } }
         protected override bool ProcessCmdKey(ref Message msg,Keys keyData)

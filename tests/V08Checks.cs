@@ -66,9 +66,9 @@ partial class Checks
         Assert(!Format.Finite(f.Widgets.PredictedLap),"invalid lap cannot show a predicted valid lap");
         f=WidgetFrame(1,2,0,90);f.Drivers[0].LapDistance=200;f.Drivers[0].WorldX=10;f.Drivers[0].WorldZ=20;
         f.Drivers.Add(new Driver {Id=2,Class="HYPERCAR",LapDistance=250,WorldX=900,WorldZ=800});widgets.Apply(f);
-        Assert(f.Widgets.Map.Length==1 && f.Widgets.Map[0].X==10,"map learns only real own-class positions");
+        Assert(f.Widgets.Map.Length==2 && f.Widgets.Map[0].X==10 && f.Widgets.Map[1].X==900,"map learns real positions across all classes");
         f=WidgetFrame(1,3,0,90);f.Drivers[0].InPits=true;f.Drivers[0].LapDistance=300;f.Drivers[0].WorldX=100;f.Drivers[0].WorldZ=200;widgets.Apply(f);
-        Assert(f.Widgets.Map.Length==1,"pit lane cannot distort learned circuit route");
+        Assert(f.Widgets.Map.Length==2,"pit lane cannot distort learned circuit route");
         var history=new InputHistory();for(int i=0;i<=3600;i++) history.Add(i/120.0,i%11/10.0,0);
         var plot=history.Plot(30,15);
         Assert(plot.Start==15 && plot.Samples.Count==1801 && plot.Samples[0].Time==15 && plot.Samples.Last().Time==30,"15-second history retains exact samples and endpoints");

@@ -295,7 +295,7 @@ partial class Checks
                 using (var white = new SolidBrush(Theme.Text))
                 using (var muted = new SolidBrush(Theme.Muted))
                 {
-                    g.DrawString("Arts LMU OVERLAY v0.13.4 — Catálogo de Volantes", titleFont, white, pad, 18);
+                    g.DrawString("Arts LMU OVERLAY v0.14.0 — Catálogo de Volantes", titleFont, white, pad, 18);
                     g.DrawString("Escolha na aba Pilotagem > Visual do volante no overlay (100% vetorial, rotação real 1:1 preservada)", subFont, muted, pad, 50);
 
                     for (int i = 0; i < WheelStyle.Count; i++)
@@ -348,7 +348,7 @@ partial class Checks
                 using (var white = new SolidBrush(Theme.Text))
                 using (var muted = new SolidBrush(Theme.Muted))
                 {
-                    dg.DrawString("Delta Central v0.13.4 — Processando Inteligente (Verde vs Amarelo/Laranja/Vermelho)", titleFont, white, 20, 16);
+                    dg.DrawString("ARTS // LMU TELEMETRY v0.14.0 — Delta Central & Track Limits", titleFont, white, 20, 16);
                     dg.DrawString("Só pede TIRE O PÉ se ganhou tempo (Amarelo/Laranja/Vermelho)  •  Processa em Verde (OK) se não ganhou  •  Pontos 1:1 só na Corrida", subFont, muted, 20, 46);
                 }
 
@@ -375,6 +375,111 @@ partial class Checks
                     dg.Restore(st);
                 }
                 deltaSheet.Save(Path.Combine(directory, "previa-delta-setores.png"), ImageFormat.Png);
+            }
+
+            // v0.14.0 checks: weather condition, multiclass TOP 3 standings, LapTimer outlap/invalid guard, multiclass TrackMap
+            var weatherFrame = new Frame { Connected = true, Raining = 0, AvgPathWetness = 0, TrackTemp = 31.4 };
+            Assert(Format.TrackCondition(weatherFrame) == "SECA · 31°C" && !Format.IsWetTrack(weatherFrame), "dry track condition and temperature formatted");
+            weatherFrame.Raining = 0.32; weatherFrame.TrackTemp = 19.2;
+            Assert(Format.TrackCondition(weatherFrame) == "CHUVA · 19°C" && Format.IsWetTrack(weatherFrame), "rain track condition detected");
+            weatherFrame.Raining = 0; weatherFrame.AvgPathWetness = 0.16; weatherFrame.TrackTemp = 22.0;
+            Assert(Format.TrackCondition(weatherFrame) == "ÚMIDA · 22°C" && Format.IsWetTrack(weatherFrame), "damp path wetness detected");
+
+            var multi = PreviewData.Create(10);
+            int multiH = Painter.TableHeight(multi, false);
+            int ownH = Painter.TableHeight(multi, true);
+            Assert(multiH > ownH + 200, "multiclass TableHeight expands for TOP 3 of other classes");
+
+            var widgets = new RaceWidgets();
+            multi.TelemetryElapsed = 10.0;
+            widgets.Apply(multi);
+            Assert(Format.Finite(multi.Widgets.PredictedLap) && multi.Widgets.PredictedLap > 200, "LapTimer computes predicted lap on valid flying lap");
+            Assert(multi.Widgets.Map.Length >= 20, "multiclass TrackMap learns coordinates from all active classes");
+            multi.Drivers.Find(d => d.IsPlayer).CountLapFlag = 0;
+            multi.TelemetryElapsed = 10.3;
+            widgets.Apply(multi);
+            Assert(double.IsNaN(multi.Widgets.PredictedLap), "LapTimer hides predicted lap on outlap (CountLapFlag == 0)");
+            multi.Drivers.Find(d => d.IsPlayer).CountLapFlag = 1;
+            multi.TelemetryElapsed = 10.6;
+            widgets.Apply(multi);
+            Assert(double.IsNaN(multi.Widgets.PredictedLap), "LapTimer hides predicted lap when invalidated (CountLapFlag == 1)");
+
+            using (var ts = System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("TyreIcons.zip"))
+            using (var tz = new System.IO.Compression.ZipArchive(ts, System.IO.Compression.ZipArchiveMode.Read))
+            {
+                Assert(tz.Entries.Count == 4 && tz.GetEntry("S.png") != null && tz.GetEntry("M.png") != null && tz.GetEntry("H.png") != null && tz.GetEntry("W.png") != null, "all four custom tyre PNG icons embedded");
+            }
+
+            // Render full WEC Broadcast / Le Mans Pitwall HUD showcase (Multiclass Standings + Pedals + Delta + LapTimer + Tyres + Fuel + Multiclass TrackMap)
+            using (var hud = new Bitmap(1620, 1080, PixelFormat.Format32bppArgb))
+            using (var hg = Graphics.FromImage(hud))
+            {
+                hg.SmoothingMode = SmoothingMode.AntiAlias;
+                hg.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+                hg.Clear(Color.FromArgb(14, 16, 21));
+
+                var frame = PreviewData.Create(10);
+                frame.Elapsed = 10.5;
+                frame.TelemetryElapsed = 10.5;
+                var mapPts = new System.Collections.Generic.List<TrackPoint>();
+                for (int b = 0; b < 720; b += 4)
+                {
+                    double a = b / 720.0 * Math.PI * 2;
+                    mapPts.Add(new TrackPoint { Bin = b, X = Math.Cos(a) * 620 + Math.Sin(a * 2) * 110, Z = Math.Sin(a) * 390 });
+                }
+                frame.Widgets = new RaceWidgetState
+                {
+                    FuelPerLap = 3.1,
+                    FuelLaps = 13.7,
+                    EstimatedLaps = 16,
+                    FuelNeeded = 49.6,
+                    FuelToAdd = 7.0,
+                    FuelSamples = 5,
+                    PredictedLap = 229.724,
+                    Map = mapPts.ToArray(),
+                    MapCoverage = 1.0
+                };
+                frame.Delta = new DeltaState
+                {
+                    Values = new[] { -0.284, -0.284, -0.284 },
+                    Clock = 10.5,
+                    Flash = new DeltaFlash { Label = "S1", Time = 31.842, Diff = -0.184, Grade = DeltaFlashGrade.Purple, IssuedAt = 10, Duration = 4 }
+                };
+                var hist = new InputHistory();
+                for (int i = 0; i <= 300; i++) { var s = PreviewData.Create(i / 30.0); hist.Add(i / 30.0, s.Throttle, s.Brake); }
+                var opts = new ViewOptions { PedalOpacity = 94, TableOpacity = 94, DeltaOpacity = 45, DeltaThickness = 14, DeltaRange = 2, WheelStyle = 1 };
+
+                using (var logo = BrandArtwork.LoadLogo())
+                    BrandArtwork.Header(hg, logo, 1580, 82);
+
+                // Multiclass Standings tower (top-left: LMGT3 + TOP 3 HYPERCAR + TOP 3 LMP2)
+                var st = hg.Save(); hg.TranslateTransform(20, 102);
+                painter.Standings(hg, frame, opts, false); hg.Restore(st);
+
+                // Pedals + Wheel + RPM + Gear (bottom-left)
+                st = hg.Save(); hg.TranslateTransform(20, 775);
+                painter.Pedals(hg, frame, hist, 10, opts, false); hg.Restore(st);
+
+                // Delta Central + Sector Flash (top-right)
+                st = hg.Save(); hg.TranslateTransform(850, 102);
+                painter.DeltaBar(hg, frame, opts, false); hg.Restore(st);
+
+                // Lap Timer + Fuel (middle-right)
+                st = hg.Save(); hg.TranslateTransform(850, 278);
+                painter.Widget(hg, PanelKind.LapTimer, frame, opts, false); hg.Restore(st);
+                st = hg.Save(); hg.TranslateTransform(1190, 278);
+                painter.Widget(hg, PanelKind.Fuel, frame, opts, false); hg.Restore(st);
+
+                // Redesigned LMU Thermal Tyres & Damage (bottom-right)
+                st = hg.Save(); hg.TranslateTransform(850, 586);
+                painter.Widget(hg, PanelKind.Tyres, frame, opts, false); hg.Restore(st);
+
+                // Multiclass Track Map (far bottom-right)
+                st = hg.Save(); hg.TranslateTransform(1288, 586);
+                hg.ScaleTransform(0.92f, 0.92f);
+                painter.Widget(hg, PanelKind.TrackMap, frame, opts, false); hg.Restore(st);
+
+                hud.Save(Path.Combine(directory, "previa-rebrand-hud.png"), ImageFormat.Png);
             }
         }
     }

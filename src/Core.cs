@@ -17,17 +17,20 @@ namespace Arthur.LmuOverlay
         public string Name = "", Class = "", VehicleKey = "", Country = "";
         public int? StartClassPosition;
         public int? PositionChange { get { return StartClassPosition.HasValue && ClassPosition > 0 ? StartClassPosition.Value-ClassPosition : (int?)null; } }
-        public bool IsPlayer, InPits, InGarage;
-        public int Control, PitState;
+        public bool IsPlayer, InPits, InGarage, UnderYellow;
+        public int Control, PitState, Flag;
         public int Sector,CountLapFlag=-1;
         public double LapStart=-1,CurrentSector1=-1,CurrentSector2=-1,LastSector1=-1,LastSector2=-1,BestSector1=-1,BestSector2=-1,BestLapSector1=-1,BestLapSector2=-1,Speed=double.NaN;
         public double LastLap = -1, BestLap = -1, Gap = -1;
-        public double LapDistance=double.NaN,PathLateral=double.NaN,TrackEdge=double.NaN,WorldX=double.NaN,WorldZ=double.NaN;
+        public double LapDistance=double.NaN,PathLateral=double.NaN,TrackEdge=double.NaN,WorldX=double.NaN,WorldY=double.NaN,WorldZ=double.NaN;
+        public double OriBackX=double.NaN,OriBackZ=double.NaN;
+        public Driver Copy() { return (Driver)MemberwiseClone(); }
     }
 
     public sealed class TyreReading
     {
-        public double Temperature=double.NaN,Pressure=double.NaN,Optimal=double.NaN,Remaining=double.NaN;
+        public double Temperature=double.NaN,CarcassTemp=double.NaN,Pressure=double.NaN,Optimal=double.NaN,Remaining=double.NaN;
+        public double Rotation=double.NaN,StaticRadius=double.NaN,VerticalDeflection=double.NaN;
         public int SurfaceType;
         public bool Flat,Detached;
     }
@@ -35,6 +38,9 @@ namespace Arthur.LmuOverlay
     public sealed class Frame
     {
         public DeltaState Delta=new DeltaState();
+        public BrakingState Braking=new BrakingState();
+        public CoachState Coach=new CoachState();
+        public SpotterState Spotter=new SpotterState();
         public bool TrainingReset;
         public bool Connected, HasTelemetry, Demo, Stale, ScoringStale, InRealtime;
         public string Status = "Aguardando o LMU", Track = "", PlayerClass = "", Server = "", VehicleModel = "";
@@ -42,19 +48,34 @@ namespace Arthur.LmuOverlay
         public uint TelemetryEvent, ScoringEvent, SessionStarted;
         public ulong GameWindow;
         public double Steering = double.NaN, SteeringRange, VisualSteeringRange, GarageSteeringRange;
-        public bool PhysicalWheel,PhysicalWheelFallback,PitLimiter;
+        public bool PhysicalWheel,PhysicalWheelFallback,PitLimiter,AbsActive,TcActive,FrontLockSingleWheel,FrontLockOnKerb;
         public double PhysicalWheelAngle=double.NaN;
         public string WheelStatus="CALIBRAR";
         public string SteeringInputSource="bruta";
-        public Frame Copy() { return (Frame)MemberwiseClone(); }
+        public Frame Copy()
+        {
+            var copy = (Frame)MemberwiseClone();
+            if (Drivers != null && Drivers.Count > 0)
+            {
+                var cloned = new List<Driver>(Drivers.Count);
+                for (int i = 0; i < Drivers.Count; i++)
+                    cloned.Add(Drivers[i] != null ? Drivers[i].Copy() : null);
+                copy.Drivers = cloned;
+            }
+            return copy;
+        }
         public int ScoringCount, ActiveTelemetryCount, ApplicationLocation;
         public string PlayerIdentification = "Não identificado", PlayerName = "";
         public string SessionKey { get { return Track+"/"+Server+"/"+Session+"/"+SessionStarted+"/"+GameWindow+"/"+Demo; } }
-        public double Elapsed, Remaining, Throttle, Brake, Rpm, MaxRpm, Speed, Fuel, Capacity;
+        public double Elapsed, Remaining, Throttle, Brake, BrakeLock, FrontBrakeLock, RearBrakeLock, RearWheelspin, Rpm, MaxRpm, Speed, LongitudinalSpeedMps, Fuel, Capacity, VirtualEnergy = double.NaN, BatterySoC = double.NaN;
+        public double AccelX=double.NaN, AccelZ=double.NaN;
         public List<Driver> Drivers = new List<Driver>();
         public double ReadAt, TelemetryElapsed = -1;
         public int LapNumber,MaxLaps,TrackLimitsSteps,TrackLimitsStepsPerPoint,TrackLimitsStepsPerPenalty;
+        public int YellowFlagState,SectorFlag1,SectorFlag2,SectorFlag3;
+        public double PlayerOriBackX=double.NaN,PlayerOriBackZ=double.NaN,PlayerWorldX=double.NaN,PlayerWorldY=double.NaN,PlayerWorldZ=double.NaN;
         public double LapStart=-1,CurrentLap=-1,DeltaBest=double.NaN,TrackLength;
+        public double Raining=double.NaN,AvgPathWetness=double.NaN,TrackTemp=double.NaN,AmbientTemp=double.NaN;
         public bool LapInvalid, InPitLane;
         public string ScoringStream="";
         public TyreReading[] Tyres=new TyreReading[0];
@@ -67,7 +88,7 @@ namespace Arthur.LmuOverlay
     {
         public static readonly CultureInfo Br = CultureInfo.GetCultureInfo("pt-BR");
         public static bool Finite(double v) { return !double.IsNaN(v) && !double.IsInfinity(v); }
-        public static double Clamp(double v, double lo, double hi) { return Math.Max(lo, Math.Min(hi, v)); }
+        public static double Clamp(double v, double lo, double hi) { return !Finite(v) ? lo : Math.Max(lo, Math.Min(hi, v)); }
         public static string Lap(double seconds)
         {
             if (!Finite(seconds) || seconds <= 0) return "—";
@@ -95,6 +116,63 @@ namespace Arthur.LmuOverlay
             double delta=BestLapDifference(f,d);
             if(!Finite(delta)) return "—";
             return (delta>=.0005 ? "+" : delta<=-.0005 ? "−" : "")+Math.Abs(delta).ToString("0.000",Br);
+        }
+        public static string ClassDelta(Frame f,ClassView group,Driver d)
+        {
+            if(!IsRace(f.Session))
+            {
+                if(d.FinishStatus==3) return "DSQ";
+                if(group!=null && !group.Own)
+                {
+                    var classLeader=group.Drivers.FirstOrDefault(x=>x.ClassPosition==1);
+                    if(classLeader!=null)
+                    {
+                        if(d==classLeader) return "LÍDER";
+                        if(Finite(classLeader.BestLap) && classLeader.BestLap>0 && Finite(d.BestLap) && d.BestLap>0)
+                        {
+                            double diff=d.BestLap-classLeader.BestLap;
+                            return (diff>=.0005 ? "+" : diff<=-.0005 ? "−" : "")+Math.Abs(diff).ToString("0.000",Br);
+                        }
+                    }
+                    return "—";
+                }
+                return Gap(f,d);
+            }
+            if(d.FinishStatus==2) return "DNF";
+            if(d.FinishStatus==3) return "DSQ";
+            if(d.ClassPosition==1) return "LÍDER";
+            var leader=group!=null ? group.Drivers.FirstOrDefault(x=>x.ClassPosition==1) : null;
+            if(leader!=null && leader!=d)
+            {
+                int lapDiff=d.LapsBehind-leader.LapsBehind;
+                if(lapDiff>0) return "+"+lapDiff+" V";
+                if(lapDiff==0 && leader.LapsBehind==0 && Finite(d.Gap) && d.Gap>0 && Finite(leader.Gap) && (leader.Position==1 || leader.Gap>0))
+                {
+                    double diff=d.Gap-leader.Gap;
+                    if(diff>0.0005) return "+"+diff.ToString("0.000",Br);
+                }
+                return "—";
+            }
+            return Gap(d);
+        }
+        public static bool IsWetTrack(Frame f)
+        {
+            if(f==null) return false;
+            return (Finite(f.Raining) && f.Raining>=0.04) || (Finite(f.AvgPathWetness) && f.AvgPathWetness>=0.08);
+        }
+        public static string TrackCondition(Frame f)
+        {
+            if(f==null || !f.Connected) return "";
+            string cond="";
+            if(Finite(f.Raining) && f.Raining>=0.55) cond="CHUVA FORTE";
+            else if(Finite(f.Raining) && f.Raining>=0.22) cond="CHUVA";
+            else if(Finite(f.Raining) && f.Raining>=0.04) cond="CHUVA LEVE";
+            else if(Finite(f.AvgPathWetness) && f.AvgPathWetness>=0.35) cond="MOLHADA";
+            else if(Finite(f.AvgPathWetness) && f.AvgPathWetness>=0.08) cond="ÚMIDA";
+            else if(Finite(f.Raining) || Finite(f.AvgPathWetness)) cond="SECA";
+            if(cond.Length==0) return "";
+            if(Finite(f.TrackTemp) && f.TrackTemp>0.5) cond+=" · "+Math.Round(f.TrackTemp).ToString("0",Br)+"°C";
+            return cond;
         }
         public static string Penalty(Driver d)
         { return d.Penalties<=0 ? "—" : string.IsNullOrEmpty(d.PenaltyTypes) ? d.Penalties+" PEN" : d.PenaltyTypes; }
@@ -184,8 +262,16 @@ namespace Arthur.LmuOverlay
             f.ApplicationLocation=b[Layout.AppLocation];
             f.TrackLength=Safe(D(b,sc+Layout.ScoringInfo_mLapDist),100,100000,0);
             f.MaxLaps=(int)Safe(I(b,sc+Layout.ScoringInfo_mMaxLaps),1,10000,0);
+            f.Raining=Safe(D(b,sc+Layout.ScoringInfo_mRaining),0,1,double.NaN);
+            f.AmbientTemp=Safe(D(b,sc+Layout.ScoringInfo_mAmbientTemp),-50,120,double.NaN);
+            f.TrackTemp=Safe(D(b,sc+Layout.ScoringInfo_mTrackTemp),-50,150,double.NaN);
+            f.AvgPathWetness=Safe(D(b,sc+Layout.ScoringInfo_mAvgPathWetness),0,1,double.NaN);
             f.TrackLimitsStepsPerPenalty=b[sc+Layout.ScoringInfo_mTrackLimitsStepsPerPenalty];
             f.TrackLimitsStepsPerPoint=b[sc+Layout.ScoringInfo_mTrackLimitsStepsPerPoint];
+            f.YellowFlagState=unchecked((sbyte)b[sc+Layout.ScoringInfo_mYellowFlagState]);
+            f.SectorFlag1=unchecked((sbyte)b[sc+Layout.ScoringInfo_mSectorFlag]);
+            f.SectorFlag2=unchecked((sbyte)b[sc+Layout.ScoringInfo_mSectorFlag+1]);
+            f.SectorFlag3=unchecked((sbyte)b[sc+Layout.ScoringInfo_mSectorFlag+2]);
             ulong rawStreamSize = BitConverter.ToUInt64(b, ScoringStreamSizeOffset);
             if (rawStreamSize > 0 && rawStreamSize <= ScoringStreamMax)
             {
@@ -214,7 +300,9 @@ namespace Arthur.LmuOverlay
                 d.InPits = b[p + Layout.Car_mInPits] != 0;
                 d.InGarage=b[p+Layout.Car_mInGarageStall]!=0;
                 d.PitState=b[p+Layout.Car_mPitState];
-                d.Sector=b[p+Layout.Car_mSector];d.CountLapFlag=b[p+Layout.Car_mCountLapFlag];
+                d.Flag=b[p+Layout.Car_mFlag];
+                d.UnderYellow=b[p+Layout.Car_mUnderYellow]!=0;
+                d.Sector=unchecked((sbyte)b[p+Layout.Car_mSector]);d.CountLapFlag=b[p+Layout.Car_mCountLapFlag];
                 d.LapStart=Safe(D(b,p+Layout.Car_mLapStartET),0,1e8,-1);
                 d.CurrentSector1=Safe(D(b,p+Layout.Car_mCurSector1),.001,1e6,-1);
                 d.CurrentSector2=Safe(D(b,p+Layout.Car_mCurSector2),.001,1e6,-1);
@@ -228,7 +316,7 @@ namespace Arthur.LmuOverlay
                 d.Speed=Safe(Math.Sqrt(svx*svx+svy*svy+svz*svz)*3.6,0,1500,double.NaN);
                 d.PitStops = BitConverter.ToInt16(b, p + Layout.Car_mNumPitstops);
                 d.Laps = BitConverter.ToInt16(b, p + Layout.Car_mTotalLaps);
-                d.FinishStatus = b[p + Layout.Car_mFinishStatus];
+                d.FinishStatus = unchecked((sbyte)b[p + Layout.Car_mFinishStatus]);
                 d.LastLap = Safe(D(b, p + Layout.Car_mLastLapTime), 0.001, 1e6, -1);
                 d.BestLap = Safe(D(b, p + Layout.Car_mBestLapTime), 0.001, 1e6, -1);
                 d.Gap = Safe(D(b, p + Layout.Car_mTimeBehindLeader), 0, 1e8, -1);
@@ -237,7 +325,10 @@ namespace Arthur.LmuOverlay
                 d.PathLateral=Safe(D(b,p+Layout.Car_mPathLateral),-100000,100000,double.NaN);
                 d.TrackEdge=Safe(D(b,p+Layout.Car_mTrackEdge),-100000,100000,double.NaN);
                 d.WorldX=Safe(D(b,p+Layout.Car_mPos),-1e7,1e7,double.NaN);
+                d.WorldY=Safe(D(b,p+Layout.Car_mPos+8),-1e7,1e7,double.NaN);
                 d.WorldZ=Safe(D(b,p+Layout.Car_mPos+16),-1e7,1e7,double.NaN);
+                d.OriBackX=Safe(D(b,p+Layout.Car_mOri+48),-2,2,double.NaN);
+                d.OriBackZ=Safe(D(b,p+Layout.Car_mOri+64),-2,2,double.NaN);
                 if (d.IsPlayer) { playerId = d.Id; f.PlayerClass = d.Class; }
                 f.Drivers.Add(d);
             }
@@ -305,6 +396,11 @@ namespace Arthur.LmuOverlay
             f.LapInvalid=b[t+Layout.Telem_mLapInvalidated]!=0;
             f.InPitLane=(I(b,t+Layout.Telem_mCurrentSector) & unchecked((int)0x80000000)) != 0;
             f.TrackLimitsSteps=b[t+Layout.Telem_mTrackLimitsSteps];
+            f.PlayerWorldX=Safe(D(b,t+Layout.Telem_mPos),-1e7,1e7,double.NaN);
+            f.PlayerWorldY=Safe(D(b,t+Layout.Telem_mPos+8),-1e7,1e7,double.NaN);
+            f.PlayerWorldZ=Safe(D(b,t+Layout.Telem_mPos+16),-1e7,1e7,double.NaN);
+            f.PlayerOriBackX=Safe(D(b,t+Layout.Telem_mOri+48),-2,2,double.NaN);
+            f.PlayerOriBackZ=Safe(D(b,t+Layout.Telem_mOri+64),-2,2,double.NaN);
             f.DeltaBest=Safe(D(b,t+Layout.Telem_mDeltaBest),-1e4,1e4,double.NaN);
             f.Tyres=new TyreReading[4];
             f.DetachedParts=b[t+Layout.Telem_mDetached]!=0;
@@ -314,10 +410,17 @@ namespace Arthur.LmuOverlay
                 double a=Safe(D(b,w+Layout.Wheel_mTemperature),173.15,773.15,double.NaN);
                 double c=Safe(D(b,w+Layout.Wheel_mTemperature+8),173.15,773.15,double.NaN);
                 double e=Safe(D(b,w+Layout.Wheel_mTemperature+16),173.15,773.15,double.NaN);
+                double carcassK=Safe(D(b,w+Layout.Wheel_mTireCarcassTemperature),173.15,773.15,double.NaN);
+                double rawOpt=Safe(F(b,w+Layout.Wheel_mOptimalTemp),1,600,double.NaN);
+                double optC=Format.Finite(rawOpt) && rawOpt>200 ? rawOpt-273.15 : rawOpt;
                 f.Tyres[i]=new TyreReading { Temperature=(a+c+e)/3-273.15,
+                    CarcassTemp=Format.Finite(carcassK) ? carcassK-273.15 : double.NaN,
                     Pressure=Safe(D(b,w+Layout.Wheel_mPressure),1,1000,double.NaN)/100,
-                    Optimal=Safe(F(b,w+Layout.Wheel_mOptimalTemp),1,300,double.NaN),
+                    Optimal=Format.Finite(optC) && optC>=10 && optC<=200 ? optC : double.NaN,
                     Remaining=Safe(D(b,w+Layout.Wheel_mWear),0,1,double.NaN),
+                    Rotation=Safe(D(b,w+Layout.Wheel_mRotation),-2500,2500,double.NaN),
+                    StaticRadius=b[w+Layout.Wheel_mStaticUndeflectedRadius]>0 ? b[w+Layout.Wheel_mStaticUndeflectedRadius]/100.0 : double.NaN,
+                    VerticalDeflection=Safe(D(b,w+Layout.Wheel_mVerticalTireDeflection),-0.02,0.12,double.NaN),
                     SurfaceType=b[w+Layout.Wheel_mSurfaceType],
                     Flat=b[w+Layout.Wheel_mFlat]!=0,Detached=b[w+Layout.Wheel_mDetached]!=0 };
             }
@@ -326,6 +429,8 @@ namespace Arthur.LmuOverlay
             // Only mSpeedLimiter indicates the pit speed limiter switch. mSpeedLimiterActive also
             // pulses during high-RPM engine rev-cutting, which previously caused false LIMITADOR flashes.
             f.PitLimiter = b[t + Layout.Telem_mSpeedLimiter] != 0;
+            f.AbsActive = b[t + Layout.Telem_mABSActive] != 0;
+            f.TcActive = b[t + Layout.Telem_mTCActive] != 0;
             var tyreDriver=f.Drivers.FirstOrDefault(d=>d.Id==I(b,t+Layout.Telem_mID));
             if(tyreDriver!=null)
             {
@@ -348,8 +453,14 @@ namespace Arthur.LmuOverlay
             if (f.Gear < -1 || f.Gear > 12) throw new InvalidDataException("Marcha fora do intervalo esperado.");
             f.Fuel = Safe(D(b, t + Layout.Telem_mFuel), 0, 1000, -1);
             f.Capacity = Safe(D(b, t + Layout.Telem_mFuelCapacity), 0.01, 1000, 0);
+            double rawVe = Safe(F(b, t + Layout.Telem_mVirtualEnergy), 0, 105, double.NaN);
+            f.VirtualEnergy = Format.Finite(rawVe) ? (rawVe > 1.05 ? rawVe / 100.0 : rawVe) : double.NaN;
+            f.BatterySoC = Safe(F(b, t + Layout.Telem_mStateOfCharge), 0, 100, double.NaN);
             double vx = D(b, t + Layout.Telem_mLocalVel), vy = D(b, t + Layout.Telem_mLocalVel + 8), vz = D(b, t + Layout.Telem_mLocalVel + 16);
             f.Speed = Safe(Math.Sqrt(vx*vx + vy*vy + vz*vz) * 3.6, 0, 1500, 0);
+            f.LongitudinalSpeedMps = Safe(Math.Abs(vz), 0, 420, double.NaN);
+            f.AccelX = Safe(D(b, t + Layout.Telem_mLocalAccel), -200, 200, double.NaN);
+            f.AccelZ = Safe(D(b, t + Layout.Telem_mLocalAccel + 16), -200, 200, double.NaN);
             f.Status = f.Phase == 9 ? "Sessão pausada" : (f.InRealtime ? "Na pista" : "Sessão conectada")+" • "+count+" piloto"+(count==1 ? "" : "s");
             return f;
         }
@@ -386,9 +497,17 @@ namespace Arthur.LmuOverlay
                     if (!running) { Dispose(); return new Frame(); }
                     if (map == null)
                     {
-                        map = MemoryMappedFile.OpenExisting("LMU_Data", MemoryMappedFileRights.Read);
-                        view = map.CreateViewAccessor(0, Layout.Size, MemoryMappedFileAccess.Read);
-                        freshness.Clear();
+                        MemoryMappedFile nextMap = null;
+                        try
+                        {
+                            nextMap = MemoryMappedFile.OpenExisting("LMU_Data", MemoryMappedFileRights.Read);
+                            var nextView = nextMap.CreateViewAccessor(0, Layout.Size, MemoryMappedFileAccess.Read);
+                            map = nextMap;
+                            view = nextView;
+                            nextMap = null;
+                            freshness.Clear();
+                        }
+                        finally { if (nextMap != null) nextMap.Dispose(); }
                     }
                 }
                 if (view == null) return new Frame { Status = "Entre em uma sessão do LMU" };
@@ -428,6 +547,7 @@ namespace Arthur.LmuOverlay
         }
         public void Dispose()
         {
+            errors = 0;
             if (view != null) { view.Dispose(); view = null; }
             if (map != null) { map.Dispose(); map = null; }
             freshness.Clear();

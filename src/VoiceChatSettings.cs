@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Net;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
@@ -12,12 +13,39 @@ namespace Arthur.LmuOverlay
     {
         readonly VoiceDictation voiceDictation = new VoiceDictation();
         Label voiceState;
+        Label voiceModelBadge;
+        Label voicePtEnBindLabel, voicePtBindLabel, voiceEnBindLabel;
+        PitButton voiceDownloadModelBtn;
         ComboBox voiceMicrophone;
-        TextBox whisperExecutable, whisperModel;
         ComboBox voiceLanguage;
         bool voiceReleased, voiceCapturing, voicePreviouslyDown, voiceRecordingWasValid;
         bool voiceStartedWithKeyboard, voiceStopRequested, voiceStopStalled, voiceSending;
-        double voiceCaptureUntil, voiceStarted, voiceStopAt;
+        bool voiceModelDownloading, voicePendingMain, voicePendingWithKey;
+        WebClient activeModelDownload;
+        int voiceCaptureTarget; // 0 = main, 1 = pt-en, 2 = pt, 3 = en
+        int voiceActiveTriggerSlot; // 0 = main (supports tap-to-cycle), 1 = pt-en, 2 = pt, 3 = en
+        string voiceActiveRunMode = VoiceMode.PtToEn;
+        double voiceCaptureUntil, voiceStarted, voiceStopAt, voicePendingSince;
+
+        void PostUi(Action action)
+        {
+            if (IsDisposed || !IsHandleCreated) return;
+            try { BeginInvoke((Action)(() => { if (!IsDisposed) action(); })); }
+            catch (ObjectDisposedException) { }
+            catch (InvalidOperationException) { }
+        }
+
+        void CancelModelDownload()
+        {
+            var dl = activeModelDownload;
+            activeModelDownload = null;
+            voiceModelDownloading = false;
+            if (dl != null)
+            {
+                try { dl.CancelAsync(); } catch { }
+                try { dl.Dispose(); } catch { }
+            }
+        }
 
         [DllImport("user32.dll")]
         static extern short GetAsyncKeyState(int key);
@@ -27,47 +55,306 @@ namespace Arthur.LmuOverlay
             return key > 0 && (GetAsyncKeyState(key) & 0x8000) != 0;
         }
 
-        bool VoiceKeyboardDown()
+        static bool KeyComboDown(int key, int mods)
         {
-            int key = settings.VoiceChatKey;
-            int mods = settings.VoiceChatModifiers;
             if (!Held(key)) return false;
             bool ctrl = Held(17), alt = Held(18), shift = Held(16);
             return ctrl == ((mods & 2) != 0) && alt == ((mods & 1) != 0) && shift == ((mods & 4) != 0);
         }
 
+        static Color VoiceModeColor(string mode)
+        {
+            string norm = VoiceMode.Normalize(mode);
+            if (norm == VoiceMode.PtToEn) return Theme.Accent;
+            if (norm == VoiceMode.Pt) return Theme.Throttle;
+            return Color.FromArgb(94, 201, 255);
+        }
+
+        static int VoiceModeToComboIndex(string mode)
+        {
+            string norm = VoiceMode.Normalize(mode);
+            if (norm == VoiceMode.PtToEn) return 0;
+            if (norm == VoiceMode.Pt) return 1;
+            return 2;
+        }
+
+        static string ComboIndexToVoiceMode(int index)
+        {
+            if (index == 0) return VoiceMode.PtToEn;
+            if (index == 1) return VoiceMode.Pt;
+            return VoiceMode.En;
+        }
+
+        void SyncVoiceModeDropdown()
+        {
+            if (voiceLanguage == null || voiceLanguage.IsDisposed) return;
+            int idx = VoiceModeToComboIndex(settings.VoiceLanguage);
+            if (voiceLanguage.SelectedIndex != idx)
+            {
+                bool prev = suppress;
+                suppress = true;
+                try { voiceLanguage.SelectedIndex = idx; }
+                finally { suppress = prev; }
+            }
+        }
+
         void ShowVoice(string title, string detail, Color color, double seconds)
         {
-            voiceOverlay.Display(title, detail, color, seconds);
+            if (IsGameForeground(Win32.GetForegroundWindow(), Now))
+                voiceOverlay.Display(title, detail, color, seconds);
+            else
+                voiceOverlay.Clear();
             UpdateVoiceState(title + " • " + detail);
         }
 
         void VoiceOverlayExpired(string previous)
         {
             voiceRecordingWasValid = false;
-            if (previous == "Ouvindo" && voiceDictation.Recording)
+            if (!string.IsNullOrEmpty(previous) && previous.StartsWith("Ouvindo") && voiceDictation.Recording)
             {
                 voiceStopRequested = true;
                 voiceStopAt = Now;
                 voiceDictation.Cancel();
             }
-            UpdateVoiceState(previous == "Ouvindo"
+            UpdateVoiceState(!string.IsNullOrEmpty(previous) && previous.StartsWith("Ouvindo")
                 ? "Gravação encerrada: jogo sem foco ou tempo esgotado."
                 : "Transcrição interrompida: jogo sem foco ou limite de tempo.");
         }
 
-        void BuildVoiceChatSettings(SettingsPage page)
+        void ResolveBundledWhisperPaths()
         {
-            var card = new SettingsCard { Height = 710, Margin = new Padding(0, 0, 0, 16) };
-            page.Controls.Add(card);
-            var flow = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Theme.Surface };
-            card.Controls.Add(flow);
-            var title = Label("Falar no chat do LMU", 30);
-            title.Font = new Font(Theme.BodyFont, 13, FontStyle.Bold);
-            flow.Controls.Add(title);
-            var hint = Label("Segure o botão do volante ou a tecla vinculada, fale e solte. O indicador aparece na pista. Configure Realtime Chat do LMU para Enter.", 68);
-            flow.Controls.Add(hint);
-            flow.Controls.Add(Check("Ativar envio automático", settings.VoiceChatEnabled, v =>
+            string appWhisperDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Whisper");
+            string localWhisperDir = Path.Combine(AppSettings.DirectoryPath, "Whisper");
+
+            string bundledExe = Path.Combine(appWhisperDir, "whisper-cli.exe");
+            string localExe = Path.Combine(localWhisperDir, "whisper-cli.exe");
+            if (File.Exists(bundledExe)) settings.VoiceWhisperExecutable = bundledExe;
+            else if (File.Exists(localExe)) settings.VoiceWhisperExecutable = localExe;
+            else if (string.IsNullOrWhiteSpace(settings.VoiceWhisperExecutable) || !File.Exists(settings.VoiceWhisperExecutable))
+                settings.VoiceWhisperExecutable = bundledExe;
+
+            string bundledMulti = Path.Combine(appWhisperDir, VoiceMode.MultilingualModelFileName);
+            string localMulti = Path.Combine(localWhisperDir, VoiceMode.MultilingualModelFileName);
+            string bundledEn = Path.Combine(appWhisperDir, "ggml-small.en.bin");
+            if (File.Exists(bundledMulti)) settings.VoiceWhisperModel = bundledMulti;
+            else if (File.Exists(localMulti)) settings.VoiceWhisperModel = localMulti;
+            else if (!string.IsNullOrWhiteSpace(settings.VoiceWhisperModel) && File.Exists(settings.VoiceWhisperModel))
+            {
+                // Preserve valid user-installed local model path
+            }
+            else if (File.Exists(bundledEn)) settings.VoiceWhisperModel = bundledEn;
+            else settings.VoiceWhisperModel = bundledMulti;
+
+            // Automatic typing is the fixed default delivery mode.
+            settings.VoiceChatPaste = false;
+        }
+
+        void UpdateVoiceModelBadge()
+        {
+            if (voiceModelBadge == null) return;
+            ResolveBundledWhisperPaths();
+            string path = settings.VoiceWhisperModel ?? "";
+            bool exists = !string.IsNullOrWhiteSpace(path) && File.Exists(path);
+            bool englishOnly = VoiceMode.IsEnglishOnlyModel(path);
+            if (!exists)
+            {
+                voiceModelBadge.Text = "Modelo Whisper não encontrado — clique ao lado para baixar ggml-small.bin (PT/EN/Tradução).";
+                voiceModelBadge.ForeColor = Theme.Fuel;
+            }
+            else if (englishOnly)
+            {
+                voiceModelBadge.Text = "Modelo atual (" + Path.GetFileName(path) + ") é somente inglês — baixe ggml-small.bin para usar PT e PT→EN.";
+                voiceModelBadge.ForeColor = Theme.Fuel;
+            }
+            else
+            {
+                voiceModelBadge.Text = "Whisper pronto (envio automático por digitação • PT→PT, EN→EN e PT→EN offline).";
+                voiceModelBadge.ForeColor = Theme.Throttle;
+            }
+            if (voiceDownloadModelBtn != null && !voiceModelDownloading)
+            {
+                voiceDownloadModelBtn.Visible = !exists || englishOnly;
+                voiceDownloadModelBtn.Text = "Baixar ggml-small.bin";
+                voiceDownloadModelBtn.Enabled = true;
+            }
+        }
+
+        void UpdateDirectVoiceBindingLabels()
+        {
+            if (voicePtEnBindLabel != null)
+                voicePtEnBindLabel.Text = "PT → EN (fala PT, sai EN): " + FormatVoiceSlotBinding(1);
+            if (voicePtBindLabel != null)
+                voicePtBindLabel.Text = "PT → PT (fala PT, sai PT): " + FormatVoiceSlotBinding(2);
+            if (voiceEnBindLabel != null)
+                voiceEnBindLabel.Text = "EN → EN (fala EN, sai EN): " + FormatVoiceSlotBinding(3);
+        }
+
+        string FormatVoiceSlotBinding(int slot)
+        {
+            TrainingWheelBinding wb = GetVoiceWheelBinding(slot);
+            int key, mods;
+            GetVoiceKeyBinding(slot, out key, out mods);
+            string wStr = wb == null ? "sem botão" : wb.ToString();
+            string kStr = key == 0 ? "sem tecla" : KeyCapture.Display(key, mods);
+            return wStr + " / " + kStr;
+        }
+
+        TrainingWheelBinding GetVoiceWheelBinding(int slot)
+        {
+            if (slot == 1) return settings.VoicePtEnButton;
+            if (slot == 2) return settings.VoicePtButton;
+            if (slot == 3) return settings.VoiceEnButton;
+            return settings.VoiceChatButton;
+        }
+
+        void SetVoiceWheelBinding(int slot, TrainingWheelBinding binding)
+        {
+            if (slot == 1) settings.VoicePtEnButton = binding;
+            else if (slot == 2) settings.VoicePtButton = binding;
+            else if (slot == 3) settings.VoiceEnButton = binding;
+            else settings.VoiceChatButton = binding;
+        }
+
+        void GetVoiceKeyBinding(int slot, out int key, out int mods)
+        {
+            if (slot == 1) { key = settings.VoicePtEnKey; mods = settings.VoicePtEnModifiers; }
+            else if (slot == 2) { key = settings.VoicePtKey; mods = settings.VoicePtModifiers; }
+            else if (slot == 3) { key = settings.VoiceEnKey; mods = settings.VoiceEnModifiers; }
+            else { key = settings.VoiceChatKey; mods = settings.VoiceChatModifiers; }
+        }
+
+        void SetVoiceKeyBinding(int slot, int key, int mods)
+        {
+            if (slot == 1) { settings.VoicePtEnKey = key; settings.VoicePtEnModifiers = mods; }
+            else if (slot == 2) { settings.VoicePtKey = key; settings.VoicePtModifiers = mods; }
+            else if (slot == 3) { settings.VoiceEnKey = key; settings.VoiceEnModifiers = mods; }
+            else { settings.VoiceChatKey = key; settings.VoiceChatModifiers = mods; }
+        }
+
+        static string SlotModeName(int slot)
+        {
+            if (slot == 1) return "PT → EN";
+            if (slot == 2) return "PT → PT";
+            if (slot == 3) return "EN → EN";
+            return "Principal";
+        }
+
+        void StartVoiceWheelCapture(int slot)
+        {
+            voiceCaptureTarget = slot;
+            voiceCapturing = true;
+            voiceReleased = false;
+            voiceCaptureUntil = Now + 20;
+            wheel.Refresh();
+            UpdateVoiceState("Solte todos os botões e pressione o botão no volante para [" + SlotModeName(slot) + "] (20 s).");
+        }
+
+        void DownloadMultilingualModel()
+        {
+            if (voiceModelDownloading) return;
+            string dir = "";
+            if (!string.IsNullOrWhiteSpace(settings.VoiceWhisperExecutable))
+                dir = Path.GetDirectoryName(settings.VoiceWhisperExecutable) ?? "";
+            if (string.IsNullOrWhiteSpace(dir))
+                dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Whisper");
+            string dest = Path.Combine(dir, VoiceMode.MultilingualModelFileName);
+            string tmp = dest + ".tmp";
+
+            voiceModelDownloading = true;
+            if (voiceDownloadModelBtn != null)
+            {
+                voiceDownloadModelBtn.Enabled = false;
+                voiceDownloadModelBtn.Text = "Baixando 0%…";
+            }
+            if (voiceModelBadge != null)
+            {
+                voiceModelBadge.Text = "Baixando ggml-small.bin (~488 MB) do repositório oficial whisper.cpp…";
+                voiceModelBadge.ForeColor = Theme.Accent;
+            }
+
+            try
+            {
+                Directory.CreateDirectory(dir);
+                ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | SecurityProtocolType.Tls12;
+                var client = new WebClient();
+                activeModelDownload = client;
+                client.Headers.Add("User-Agent", "ArtsLMUOverlay/0.14");
+                int lastPct = -1;
+                double lastUiAt = -1;
+                client.DownloadProgressChanged += delegate(object s, DownloadProgressChangedEventArgs e)
+                {
+                    int pct = e.ProgressPercentage;
+                    double t = Now;
+                    if (pct == lastPct || (pct < 100 && t - lastUiAt < 0.15)) return;
+                    lastPct = pct;
+                    lastUiAt = t;
+                    long mb = e.BytesReceived / (1024 * 1024);
+                    PostUi(() =>
+                    {
+                        if (voiceDownloadModelBtn != null) voiceDownloadModelBtn.Text = "Baixando " + pct + "%…";
+                        if (voiceModelBadge != null) voiceModelBadge.Text = "Baixando ggml-small.bin: " + pct + "% (" + mb + " MB)…";
+                    });
+                };
+                client.DownloadFileCompleted += delegate(object s, System.ComponentModel.AsyncCompletedEventArgs e)
+                {
+                    if (activeModelDownload == client) activeModelDownload = null;
+                    client.Dispose();
+                    if (e.Cancelled)
+                    {
+                        try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+                        return;
+                    }
+                    PostUi(() =>
+                    {
+                        voiceModelDownloading = false;
+                        if (e.Error != null)
+                        {
+                            try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+                            UpdateVoiceModelBadge();
+                            UpdateVoiceState("Falha ao baixar ggml-small.bin: " + e.Error.Message);
+                            return;
+                        }
+                        try
+                        {
+                            if (File.Exists(dest)) File.Delete(dest);
+                            File.Move(tmp, dest);
+                            settings.VoiceWhisperModel = dest;
+                            QueueSave();
+                            UpdateVoiceModelBadge();
+                            UpdateVoiceState("Modelo multilíngue ggml-small.bin instalado e pronto!");
+                        }
+                        catch (Exception ex)
+                        {
+                            UpdateVoiceModelBadge();
+                            UpdateVoiceState("Erro ao salvar modelo: " + ex.Message);
+                        }
+                    });
+                };
+                client.DownloadFileAsync(new Uri(VoiceMode.MultilingualModelUrl), tmp);
+            }
+            catch (Exception ex)
+            {
+                activeModelDownload = null;
+                voiceModelDownloading = false;
+                UpdateVoiceModelBadge();
+                UpdateVoiceState("Não foi possível iniciar o download: " + ex.Message);
+            }
+        }
+
+        void BuildVoiceChatPage(SettingsPage page)
+        {
+            PageHeading(page, "03 · RÁDIO POR VOZ", "Chat por Voz no LMU", "Toque rápido no botão principal alterna o modo na pista (PT→EN, PT→PT, EN→EN); segure e fale para enviar ao chat.");
+
+            // Card 1: Quick Setup + 3 Modes + Multilingual Model Status
+            var mainCard = new SettingsCard { Height = 338, AccentTop = true, Margin = new Padding(0, 0, 0, 14) };
+            page.Controls.Add(mainCard);
+            var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 6, BackColor = Theme.Surface, Margin = new Padding(0) };
+            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 36));
+            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 64));
+            foreach (int h in new[] { 34, 38, 38, 44, 52, 86 }) grid.RowStyles.Add(new RowStyle(SizeType.Absolute, h));
+            mainCard.Controls.Add(grid);
+
+            var enableToggle = Check("Ativar envio automático por voz", settings.VoiceChatEnabled, v =>
             {
                 settings.VoiceChatEnabled = v;
                 if (!v)
@@ -77,16 +364,30 @@ namespace Arthur.LmuOverlay
                     voiceOverlay.Clear();
                 }
                 Changed();
-            }));
-            var micLabel = Label("Microfone", 25);
-            flow.Controls.Add(micLabel);
-            voiceMicrophone = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 470 };
-            flow.Controls.Add(voiceMicrophone);
+            });
+            enableToggle.Dock = DockStyle.Fill;
+            enableToggle.Font = new Font(Theme.BodyFont, 10.5f, FontStyle.Bold);
+            grid.Controls.Add(enableToggle, 0, 0);
+            grid.SetColumnSpan(enableToggle, 2);
+
+            var micLbl = Label("Microfone", 30);
+            micLbl.ForeColor = Theme.Muted;
+            micLbl.Dock = DockStyle.Fill;
+            grid.Controls.Add(micLbl, 0, 1);
+            voiceMicrophone = SettingsUi.Select("Microfone para chat por voz");
+            voiceMicrophone.Margin = new Padding(0, 4, 0, 4);
+            grid.Controls.Add(voiceMicrophone, 1, 1);
             try
             {
                 foreach (string item in VoiceDictation.Microphones()) voiceMicrophone.Items.Add(item);
                 int index = settings.VoiceMicrophone + 1;
-                voiceMicrophone.SelectedIndex = index >= 0 && index < voiceMicrophone.Items.Count ? index : 0;
+                if (index >= 0 && index < voiceMicrophone.Items.Count)
+                    voiceMicrophone.SelectedIndex = index;
+                else
+                {
+                    voiceMicrophone.SelectedIndex = 0;
+                    settings.VoiceMicrophone = -1;
+                }
             }
             catch (Exception e)
             {
@@ -94,36 +395,32 @@ namespace Arthur.LmuOverlay
                 voiceMicrophone.SelectedIndex = 0;
             }
             voiceMicrophone.SelectedIndexChanged += delegate { settings.VoiceMicrophone = voiceMicrophone.SelectedIndex - 1; QueueSave(); };
-            flow.Controls.Add(Label("whisper-cli.exe", 25));
-            whisperExecutable = new TextBox { Width = 470, Text = settings.VoiceWhisperExecutable ?? "" };
-            flow.Controls.Add(whisperExecutable);
-            flow.Controls.Add(Button("Selecionar whisper-cli", () => ChooseVoiceFile(whisperExecutable, "Executável do Whisper|whisper-cli.exe", true)));
-            flow.Controls.Add(Label("Modelo Whisper (.bin)", 25));
-            whisperModel = new TextBox { Width = 470, Text = settings.VoiceWhisperModel ?? "" };
-            flow.Controls.Add(whisperModel);
-            flow.Controls.Add(Button("Selecionar modelo", () => ChooseVoiceFile(whisperModel, "Modelo Whisper|*.bin", false)));
-            voiceLanguage = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 220 };
-            voiceLanguage.Items.AddRange(new object[] { "Inglês (en)", "Português (pt)" });
-            voiceLanguage.SelectedIndex = settings.VoiceLanguage == "pt" ? 1 : 0;
-            voiceLanguage.SelectedIndexChanged += delegate { settings.VoiceLanguage = voiceLanguage.SelectedIndex == 1 ? "pt" : "en"; QueueSave(); };
-            flow.Controls.Add(voiceLanguage);
-            flow.Controls.Add(Label("Envio ao chat", 25));
-            var delivery = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 470 };
-            delivery.Items.AddRange(new object[] { "Digitar automaticamente (recomendado)", "Colar com Ctrl+V (compatibilidade)" });
-            delivery.SelectedIndex = settings.VoiceChatPaste ? 1 : 0;
-            delivery.SelectedIndexChanged += delegate { settings.VoiceChatPaste = delivery.SelectedIndex == 1; QueueSave(); };
-            flow.Controls.Add(delivery);
-            var actions = new FlowLayoutPanel { Height = 38 };
-            flow.Controls.Add(actions);
-            actions.Controls.Add(Button("Vincular botão", () =>
+
+            var langLbl = Label("Modo ativo (botão principal)", 30);
+            langLbl.ForeColor = Theme.Muted;
+            langLbl.Dock = DockStyle.Fill;
+            grid.Controls.Add(langLbl, 0, 2);
+            voiceLanguage = SettingsUi.Select("Modo de idioma e tradução por voz");
+            voiceLanguage.Items.AddRange(new object[]
             {
-                voiceCapturing = true;
-                voiceReleased = false;
-                voiceCaptureUntil = Now + 20;
-                wheel.Refresh();
-                voiceState.Text = "Solte todos os botões e pressione o escolhido (20 s).";
-            }));
-            actions.Controls.Add(Button("Vincular tecla", BindVoiceKey));
+                "Falar Português → Traduzir para Inglês (PT → EN)",
+                "Falar Português → Enviar em Português (PT → PT)",
+                "Falar Inglês → Enviar em Inglês (EN → EN)"
+            });
+            voiceLanguage.SelectedIndex = VoiceModeToComboIndex(settings.VoiceLanguage);
+            voiceLanguage.Margin = new Padding(0, 4, 0, 4);
+            voiceLanguage.SelectedIndexChanged += delegate
+            {
+                if (suppress) return;
+                settings.VoiceLanguage = ComboIndexToVoiceMode(voiceLanguage.SelectedIndex);
+                QueueSave();
+                UpdateVoiceState("Modo ativo: " + VoiceMode.ShortBadge(settings.VoiceLanguage) + " (" + VoiceMode.HintText(settings.VoiceLanguage) + ").");
+            };
+            grid.Controls.Add(voiceLanguage, 1, 2);
+
+            var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, BackColor = Theme.Surface, Padding = new Padding(0, 4, 0, 0) };
+            actions.Controls.Add(Button("Vincular botão do volante", () => StartVoiceWheelCapture(0), PitButtonKind.Primary));
+            actions.Controls.Add(Button("Vincular tecla", () => BindVoiceKey(0), PitButtonKind.Secondary));
             actions.Controls.Add(Button("Limpar", () =>
             {
                 voiceCapturing = false;
@@ -131,28 +428,60 @@ namespace Arthur.LmuOverlay
                 settings.VoiceChatKey = 0;
                 settings.VoiceChatModifiers = 0;
                 QueueSave();
-                UpdateVoiceState("Vínculos removidos.");
-            }));
-            flow.Controls.Add(Button("Abrir diagnóstico do envio", () =>
-            {
-                try
-                {
-                    AppLog.Write("Diagnóstico de voz solicitado", null);
-                    Process.Start(new ProcessStartInfo { FileName = Path.Combine(AppSettings.DirectoryPath, "erro.txt"), UseShellExecute = true });
-                }
-                catch (Exception ex) { UpdateVoiceState("Não foi possível abrir o diagnóstico: " + ex.Message); }
-            }));
-            voiceState = Label("", 64);
-            flow.Controls.Add(voiceState);
-            UpdateVoiceState("Pronto para gravar na pista.");
-            flow.SizeChanged += delegate
-            {
-                title.Width = hint.Width = actions.Width = voiceState.Width = whisperExecutable.Width = whisperModel.Width = Math.Max(180, flow.ClientSize.Width - 8);
-            };
+                UpdateVoiceState("Vínculos do botão principal removidos.");
+            }, PitButtonKind.Subtle));
+            grid.Controls.Add(actions, 0, 3);
+            grid.SetColumnSpan(actions, 2);
+
+            var modelRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, BackColor = Theme.Surface, Margin = new Padding(0) };
+            modelRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 65));
+            modelRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 35));
+            voiceModelBadge = Label("", 46);
+            voiceModelBadge.Dock = DockStyle.Fill;
+            voiceModelBadge.Font = new Font(Theme.BodyFont, 8.6f);
+            modelRow.Controls.Add(voiceModelBadge, 0, 0);
+            voiceDownloadModelBtn = Button("Baixar ggml-small.bin", DownloadMultilingualModel, PitButtonKind.Secondary);
+            voiceDownloadModelBtn.Anchor = AnchorStyles.Right;
+            voiceDownloadModelBtn.MinimumSize = new Size(176, 32);
+            voiceDownloadModelBtn.Height = 32;
+            modelRow.Controls.Add(voiceDownloadModelBtn, 1, 0);
+            grid.Controls.Add(modelRow, 0, 4);
+            grid.SetColumnSpan(modelRow, 2);
+
+            voiceState = Label("", 80);
+            voiceState.Dock = DockStyle.Fill;
+            voiceState.ForeColor = Theme.Muted;
+            voiceState.Font = new Font(Theme.BodyFont, 8.6f);
+            grid.Controls.Add(voiceState, 0, 5);
+            grid.SetColumnSpan(voiceState, 2);
+            UpdateVoiceModelBadge();
+            UpdateVoiceState("Toque rápido no botão principal troca PT→EN / PT→PT / EN→EN. Segure para gravar e enviar.");
+
+            // Card 2 (Collapsible): Optional Direct Shortcuts per Mode
+            var directCard = new SettingsCard { Height = 198, Margin = new Padding(0, 0, 0, 14) };
+            var directGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 4, BackColor = Theme.Surface, Margin = new Padding(0) };
+            directGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 55));
+            directGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 45));
+            foreach (int rh in new[] { 28, 44, 44, 44 }) directGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, rh));
+            directCard.Controls.Add(directGrid);
+
+            var dirHint = Label("Opcional: vincule botões/teclas dedicados se preferir acionar um idioma direto sem alternar modo.", 26);
+            dirHint.ForeColor = Theme.Muted;
+            dirHint.Font = new Font(Theme.BodyFont, 8.4f);
+            dirHint.Dock = DockStyle.Fill;
+            directGrid.Controls.Add(dirHint, 0, 0);
+            directGrid.SetColumnSpan(dirHint, 2);
+
+            voicePtEnBindLabel = AddDirectVoiceShortcutRow(directGrid, 1, 1);
+            voicePtBindLabel = AddDirectVoiceShortcutRow(directGrid, 2, 2);
+            voiceEnBindLabel = AddDirectVoiceShortcutRow(directGrid, 3, 3);
+            UpdateDirectVoiceBindingLabels();
+
+            AddCollapsibleSection(page, "Atalhos diretos opcionais por idioma (PT→EN / PT→PT / EN→EN)", directCard);
+
             voiceDictation.Completed += text =>
             {
-                if (IsDisposed || !IsHandleCreated) return;
-                BeginInvoke((Action)(async () =>
+                PostUi(async () =>
                 {
                     if (!voiceRecordingWasValid || !settings.VoiceChatEnabled || !IsGameForeground(Win32.GetForegroundWindow(), Now))
                     {
@@ -160,30 +489,34 @@ namespace Arthur.LmuOverlay
                         ShowVoice("Não enviado", "O jogo perdeu o foco durante a transcrição.", Color.OrangeRed, 5.0);
                         return;
                     }
-                    if (string.IsNullOrWhiteSpace(text))
+                    string cleaned = VoiceTranscriptFilter.Clean(text);
+                    if (cleaned.Length == 0)
                     {
-                        ShowVoice("Não enviado", "Não foi possível entender a fala.", Color.OrangeRed, 5.0);
+                        AppLog.Write("Voz: áudio em branco / sem fala; envio ao chat bloqueado (bruto=" + (text ?? "") + ")", null);
+                        ShowVoice("Voz não localizada", "Nenhuma fala foi detectada no áudio.", Theme.Fuel, 4.0);
                         return;
                     }
+                    text = cleaned;
                     voiceSending = true;
                     voiceRecordingWasValid = false;
-                    ShowVoice("Enviando", "Preparando o teclado…", Color.DeepSkyBlue, 0.0);
-                    AppLog.Write("Voz: início do envio; modo=" + (settings.VoiceChatPaste ? "colar" : "digitar") + "; caracteres=" + text.Length, null);
+                    string badge = VoiceMode.ShortBadge(voiceActiveRunMode);
+                    ShowVoice("Enviando • " + badge, "Preparando o teclado…", Color.DeepSkyBlue, 0.0);
+                    AppLog.Write("Voz: início do envio; modo=" + badge + "; entrega=digitar; caracteres=" + text.Length, null);
                     try
                     {
                         bool sent = await VoiceChatKeys.SendAsync(
                             text,
                             () => !IsDisposed && settings.VoiceChatEnabled && OverlayVisibility.OnTrack(Current, Now) && IsGameForeground(Win32.GetForegroundWindow(), Now),
-                            settings.VoiceChatPaste,
+                            false,
                             stage =>
                             {
                                 AppLog.Write("Voz: " + stage, null);
                                 if (!IsDisposed && IsGameForeground(Win32.GetForegroundWindow(), Now))
-                                    ShowVoice("Enviando", stage, Color.DeepSkyBlue, 0.0);
+                                    ShowVoice("Enviando • " + badge, stage, Color.DeepSkyBlue, 0.0);
                             });
                         if (!IsDisposed)
                         {
-                            if (sent) ShowVoice("Concluído", "Comando enviado ao jogo: " + text, Color.FromArgb(73, 220, 155), 5.0);
+                            if (sent) ShowVoice("Concluído • " + badge, "Enviado: " + text, Color.FromArgb(73, 220, 155), 5.0);
                             else ShowVoice("Não enviado", "Envio interrompido. Veja o diagnóstico na configuração.", Color.OrangeRed, 5.0);
                         }
                     }
@@ -200,16 +533,49 @@ namespace Arthur.LmuOverlay
                         voiceSending = false;
                         AppLog.Write("Voz: envio finalizado; botão liberado para nova gravação", null);
                     }
-                }));
+                });
             };
             voiceDictation.Error += message =>
             {
-                if (!IsDisposed && IsHandleCreated)
-                    BeginInvoke((Action)(() => ShowVoice("Falha na voz", message, Color.OrangeRed, 5.0)));
+                PostUi(() =>
+                {
+                    if (message == "Áudio curto demais.")
+                        ShowVoice("Voz não localizada", "Gravação curta demais; nenhuma fala detectada.", Theme.Fuel, 4.0);
+                    else
+                        ShowVoice("Falha na voz", message, Color.OrangeRed, 5.0);
+                });
             };
         }
 
-        void BindVoiceKey()
+        Label AddDirectVoiceShortcutRow(TableLayoutPanel grid, int row, int slot)
+        {
+            var lbl = Label("", 34);
+            lbl.Dock = DockStyle.Fill;
+            lbl.Font = new Font(Theme.BodyFont, 8.8f);
+            grid.Controls.Add(lbl, 0, row);
+
+            var flow = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, BackColor = Theme.Surface, Padding = new Padding(0, 4, 0, 0) };
+            var wBtn = Button("Volante", () => StartVoiceWheelCapture(slot), PitButtonKind.Secondary);
+            wBtn.Height = 28; wBtn.MinimumSize = new Size(72, 28);
+            var kBtn = Button("Tecla", () => BindVoiceKey(slot), PitButtonKind.Secondary);
+            kBtn.Height = 28; kBtn.MinimumSize = new Size(64, 28);
+            var cBtn = Button("Limpar", () =>
+            {
+                SetVoiceWheelBinding(slot, null);
+                SetVoiceKeyBinding(slot, 0, 0);
+                QueueSave();
+                UpdateDirectVoiceBindingLabels();
+                UpdateVoiceState("Atalho direto [" + SlotModeName(slot) + "] removido.");
+            }, PitButtonKind.Subtle);
+            cBtn.Height = 28; cBtn.MinimumSize = new Size(64, 28);
+            flow.Controls.Add(wBtn);
+            flow.Controls.Add(kBtn);
+            flow.Controls.Add(cBtn);
+            grid.Controls.Add(flow, 1, row);
+            return lbl;
+        }
+
+        void BindVoiceKey(int slot)
         {
             capturing = true;
             bool hadTop = TopMost;
@@ -225,29 +591,25 @@ namespace Arthur.LmuOverlay
                             UpdateVoiceState("Essa tecla já oculta os painéis. Escolha outra.");
                             return;
                         }
-                        settings.VoiceChatKey = dialog.SelectedKey;
-                        settings.VoiceChatModifiers = dialog.SelectedModifiers;
+                        for (int other = 0; other <= 3; other++)
+                        {
+                            if (other == slot) continue;
+                            int ok, om;
+                            GetVoiceKeyBinding(other, out ok, out om);
+                            if (ok != 0 && ok == dialog.SelectedKey && om == dialog.SelectedModifiers)
+                            {
+                                UpdateVoiceState("Essa tecla já está vinculada ao modo [" + SlotModeName(other) + "]. Escolha outra.");
+                                return;
+                            }
+                        }
+                        SetVoiceKeyBinding(slot, dialog.SelectedKey, dialog.SelectedModifiers);
                         QueueSave();
-                        UpdateVoiceState("Tecla vinculada. Segure para falar na pista.");
+                        UpdateDirectVoiceBindingLabels();
+                        UpdateVoiceState("Tecla vinculada para [" + SlotModeName(slot) + "].");
                     }
                 }
             }
             finally { capturing = false; TopMost = hadTop; }
-        }
-
-        void ChooseVoiceFile(TextBox target, string filter, bool executable)
-        {
-            using (var dialog = new OpenFileDialog { Filter = filter, CheckFileExists = true })
-            {
-                if (dialog.ShowDialog(this) == DialogResult.OK)
-                {
-                    target.Text = dialog.FileName;
-                    if (executable) settings.VoiceWhisperExecutable = dialog.FileName;
-                    else settings.VoiceWhisperModel = dialog.FileName;
-                    QueueSave();
-                    UpdateVoiceState("Arquivo selecionado.");
-                }
-            }
         }
 
         void UpdateVoiceState(string message)
@@ -257,8 +619,37 @@ namespace Arthur.LmuOverlay
                 voiceState.Text = (settings.VoiceChatButton == null ? "Sem botão" : settings.VoiceChatButton.ToString())
                     + " / "
                     + (settings.VoiceChatKey == 0 ? "sem tecla" : KeyCapture.Display(settings.VoiceChatKey, settings.VoiceChatModifiers))
-                    + " • " + message;
+                    + " • Modo: " + VoiceMode.ShortBadge(settings.VoiceLanguage)
+                    + "\n" + message;
             }
+        }
+
+        bool IsVoiceSlotDown(int slot, System.Collections.Generic.List<WheelButton> buttons, out bool isKey, out bool wheelFound)
+        {
+            var wb = GetVoiceWheelBinding(slot);
+            wheelFound = wb != null && buttons.Any(b => wb.Matches(b));
+            bool wheelDown = wheelFound && buttons.Any(b => wb.Matches(b) && b.Pressed);
+            int key, mods;
+            GetVoiceKeyBinding(slot, out key, out mods);
+            bool keyDown = KeyComboDown(key, mods);
+            isKey = keyDown && !wheelDown;
+            return wheelDown || keyDown;
+        }
+
+        bool AnyVoiceBindingConfigured()
+        {
+            return settings.VoiceChatButton != null || settings.VoiceChatKey != 0
+                || settings.VoicePtEnButton != null || settings.VoicePtEnKey != 0
+                || settings.VoicePtButton != null || settings.VoicePtKey != 0
+                || settings.VoiceEnButton != null || settings.VoiceEnKey != 0;
+        }
+
+        string ResolveModeForSlot(int slot)
+        {
+            if (slot == 1) return VoiceMode.PtToEn;
+            if (slot == 2) return VoiceMode.Pt;
+            if (slot == 3) return VoiceMode.En;
+            return VoiceMode.Normalize(settings.VoiceLanguage);
         }
 
         void PollVoiceChat(double now)
@@ -266,7 +657,7 @@ namespace Arthur.LmuOverlay
             var buttons = wheel.ReadButtons(now);
             if (voiceCapturing)
             {
-                if (now > voiceCaptureUntil) { voiceCapturing = false; UpdateVoiceState("Tempo esgotado."); }
+                if (now > voiceCaptureUntil || voiceState == null || !voiceState.Visible) { voiceCapturing = false; UpdateVoiceState("Vinculação cancelada."); }
                 else if (Win32.GetForegroundWindow() == Handle)
                 {
                     var pressed = buttons.Where(b => b.Pressed).ToList();
@@ -274,30 +665,77 @@ namespace Arthur.LmuOverlay
                     if (voiceReleased && pressed.Count == 1)
                     {
                         var binding = TrainingWheelBinding.From(pressed[0]);
+                        bool conflictOtherVoice = false;
+                        for (int other = 0; other <= 3; other++)
+                        {
+                            if (other == voiceCaptureTarget) continue;
+                            if (binding.Same(GetVoiceWheelBinding(other))) { conflictOtherVoice = true; break; }
+                        }
                         if (binding.Same(settings.TrainingSaveButton) || binding.Same(settings.TrainingRestoreButton))
                             UpdateVoiceState("Este botão já controla o treino por trecho. Escolha outro.");
+                        else if (conflictOtherVoice)
+                            UpdateVoiceState("Este botão já está vinculado a outro modo de voz. Escolha outro.");
                         else
                         {
-                            settings.VoiceChatButton = binding;
+                            SetVoiceWheelBinding(voiceCaptureTarget, binding);
                             voiceCapturing = false;
                             QueueSave();
-                            UpdateVoiceState("Vinculado.");
+                            UpdateDirectVoiceBindingLabels();
+                            UpdateVoiceState("Botão vinculado para [" + SlotModeName(voiceCaptureTarget) + "].");
                         }
                     }
                 }
             }
-            if (whisperExecutable != null && whisperExecutable.Text != settings.VoiceWhisperExecutable) { settings.VoiceWhisperExecutable = whisperExecutable.Text; QueueSave(); }
-            if (whisperModel != null && whisperModel.Text != settings.VoiceWhisperModel) { settings.VoiceWhisperModel = whisperModel.Text; QueueSave(); }
-            bool active = !voiceSending && !voiceCapturing && settings.VoiceChatEnabled
-                && (settings.VoiceChatButton != null || settings.VoiceChatKey != 0)
+            bool active = !voiceSending && !voiceCapturing && !voiceModelDownloading && settings.VoiceChatEnabled
+                && AnyVoiceBindingConfigured()
                 && voiceDictation.Available && !WindowInteractionPaused
                 && OverlayVisibility.OnTrack(Current, now) && IsGameForeground(Win32.GetForegroundWindow(), now);
-            bool found = buttons.Any(b => settings.VoiceChatButton != null && settings.VoiceChatButton.Matches(b));
-            bool wheelDown = found && buttons.Any(b => settings.VoiceChatButton.Matches(b) && b.Pressed);
-            bool keyDown = VoiceKeyboardDown();
-            bool down = wheelDown | keyDown;
+
+            // Check all 4 trigger slots (0 = main with tap-to-cycle, 1 = direct PT->EN, 2 = direct PT->PT, 3 = direct EN->EN)
+            int pressedSlot = -1;
+            bool pressedWithKey = false;
+            for (int slot = 0; slot <= 3; slot++)
+            {
+                bool isKey, wFound;
+                if (IsVoiceSlotDown(slot, buttons, out isKey, out wFound))
+                {
+                    pressedSlot = slot;
+                    pressedWithKey = isKey;
+                    break;
+                }
+            }
+            bool anyDown = pressedSlot >= 0;
+
+            if (voicePendingMain)
+            {
+                bool mainKey, mainWheelFound;
+                bool mainDown = IsVoiceSlotDown(0, buttons, out mainKey, out mainWheelFound);
+                if (!active || (!voicePendingWithKey && !mainWheelFound))
+                {
+                    voicePendingMain = false;
+                }
+                else if (!mainDown)
+                {
+                    voicePendingMain = false;
+                    string nextMode = VoiceMode.Next(settings.VoiceLanguage);
+                    settings.VoiceLanguage = nextMode;
+                    SyncVoiceModeDropdown();
+                    QueueSave();
+                    ShowVoice("Modo de Voz: " + VoiceMode.ShortBadge(nextMode), VoiceMode.HintText(nextMode), VoiceModeColor(nextMode), 2.8);
+                }
+                else if (now - voicePendingSince >= 0.25)
+                {
+                    voicePendingMain = false;
+                    StartVoiceRecordingForSlot(0, voicePendingWithKey, now);
+                }
+                voicePreviouslyDown = anyDown;
+                return;
+            }
+
             if (voiceDictation.Recording)
             {
+                bool curIsKey, curWheelFound;
+                bool curSlotDown = IsVoiceSlotDown(voiceActiveTriggerSlot, buttons, out curIsKey, out curWheelFound);
                 if (voiceStopRequested)
                 {
                     if (!voiceStopStalled && now - voiceStopAt > 3.0)
@@ -309,7 +747,7 @@ namespace Arthur.LmuOverlay
                             ShowVoice("Falha na captura", "O microfone não encerrou a gravação.", Color.OrangeRed, 5.0);
                     }
                 }
-                else if (!active || (!voiceStartedWithKeyboard && !found) || now - voiceStarted > 12.0)
+                else if (!active || (!voiceStartedWithKeyboard && !curWheelFound) || now - voiceStarted > 12.0)
                 {
                     voiceRecordingWasValid = false;
                     voiceStopRequested = true;
@@ -320,33 +758,55 @@ namespace Arthur.LmuOverlay
                     else
                         voiceOverlay.Clear();
                 }
-                else if (!(voiceStartedWithKeyboard ? keyDown : wheelDown))
+                else if (!curSlotDown)
                 {
                     voiceRecordingWasValid = true;
                     voiceStopRequested = true;
                     voiceStopAt = now;
                     voiceDictation.Stop();
-                    ShowVoice("Transcrevendo", "Aguarde o reconhecimento da fala.", Color.DeepSkyBlue, 0.0);
+                    string badge = VoiceMode.ShortBadge(voiceActiveRunMode);
+                    string verb = voiceActiveRunMode == VoiceMode.PtToEn ? "Traduzindo" : "Transcrevendo";
+                    ShowVoice(verb + " • " + badge, "Aguarde o reconhecimento da fala.", Color.DeepSkyBlue, 0.0);
                 }
             }
-            else if ((active & down) && !voicePreviouslyDown)
+            else if ((active & anyDown) && !voicePreviouslyDown)
             {
-                voiceDictation.ExecutablePath = settings.VoiceWhisperExecutable;
-                voiceDictation.ModelPath = settings.VoiceWhisperModel;
-                voiceDictation.Microphone = settings.VoiceMicrophone;
-                voiceDictation.Language = settings.VoiceLanguage;
-                if (voiceDictation.Start())
+                if (pressedSlot == 0)
                 {
-                    voiceRecordingWasValid = false;
-                    voiceStopRequested = voiceStopStalled = false;
-                    voiceStartedWithKeyboard = keyDown;
-                    voiceStarted = now;
-                    ShowVoice("Ouvindo", voiceStartedWithKeyboard
-                        ? "Segure " + KeyCapture.Display(settings.VoiceChatKey, settings.VoiceChatModifiers) + "; solte para enviar."
-                        : "Segure o botão do volante; solte para enviar.", Color.FromArgb(94, 201, 255), 0.0);
+                    voicePendingMain = true;
+                    voicePendingWithKey = pressedWithKey;
+                    voicePendingSince = now;
+                }
+                else
+                {
+                    StartVoiceRecordingForSlot(pressedSlot, pressedWithKey, now);
                 }
             }
-            voicePreviouslyDown = down;
+            voicePreviouslyDown = anyDown;
+        }
+
+        void StartVoiceRecordingForSlot(int pressedSlot, bool pressedWithKey, double now)
+        {
+            ResolveBundledWhisperPaths();
+            string runMode = ResolveModeForSlot(pressedSlot);
+            voiceDictation.ExecutablePath = settings.VoiceWhisperExecutable;
+            voiceDictation.ModelPath = settings.VoiceWhisperModel;
+            voiceDictation.Microphone = settings.VoiceMicrophone;
+            voiceDictation.Language = runMode;
+            if (voiceDictation.Start())
+            {
+                voiceRecordingWasValid = false;
+                voiceStopRequested = voiceStopStalled = false;
+                voiceActiveTriggerSlot = pressedSlot;
+                voiceActiveRunMode = runMode;
+                voiceStartedWithKeyboard = pressedWithKey;
+                voiceStarted = now;
+                string badge = VoiceMode.ShortBadge(runMode);
+                string detail = pressedSlot == 0
+                    ? "Segure para falar • toque rápido alterna o modo"
+                    : "Atalho direto " + badge + " • solte para enviar";
+                ShowVoice("Ouvindo • " + badge, detail, VoiceModeColor(runMode), 0.0);
+            }
         }
 
         bool GameRunning()
@@ -354,14 +814,33 @@ namespace Arthur.LmuOverlay
             if (Now - gameAliveChecked < 0.5) return gameAlive;
             gameAliveChecked = Now;
             gameAlive = false;
+            IntPtr foundHwnd = IntPtr.Zero;
             foreach (var process in Process.GetProcessesByName("Le Mans Ultimate"))
             {
                 using (process)
                 {
-                    try { if (!process.HasExited) gameAlive = true; }
+                    try
+                    {
+                        if (foundHwnd == IntPtr.Zero && process.MainWindowHandle != IntPtr.Zero)
+                            foundHwnd = process.MainWindowHandle;
+                    }
+                    catch { }
+                    try
+                    {
+                        if (!process.HasExited)
+                            gameAlive = true;
+                    }
                     catch (InvalidOperationException) { }
+                    catch (System.ComponentModel.Win32Exception)
+                    {
+                        // EAC / elevated process: process is alive even if HasExited access is restricted.
+                        gameAlive = true;
+                    }
                 }
             }
+            if (!gameAlive && Current != null && Current.Connected && Now - Current.ReadAt <= 2.0)
+                gameAlive = true;
+            cachedGameMainWindow = foundHwnd;
             return gameAlive;
         }
     }

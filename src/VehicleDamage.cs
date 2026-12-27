@@ -112,7 +112,12 @@ namespace Arthur.LmuOverlay
                         }
                     }
                 }
-                catch(WebException e) { first=e; }
+                catch(WebException e)
+                {
+                    first=e;
+                    if(e.Response!=null) { try { e.Response.Close(); } catch { } }
+                    if(e.Status==WebExceptionStatus.ProtocolError) break;
+                }
             }
             throw first??new WebException("Leitura local de danos indisponível.");
         }

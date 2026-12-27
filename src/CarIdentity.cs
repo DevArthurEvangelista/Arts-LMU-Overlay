@@ -6,10 +6,12 @@ namespace Arthur.LmuOverlay
     {
         static readonly string[,] makes={
             {"aston martin","astonmartin"},{"astonmartin","astonmartin"},{"porsche","porsche"},
-            {"ferrari","ferrari"},{"bmw","bmw"},{"mercedes","mercedes"},{"amg gt","mercedes"},
-            {"mclaren","mclaren"},{"ford","ford"},{"corvette","chevrolet"},{"chevrolet","chevrolet"},
+            {"ferrari","ferrari"},{"bmw","bmw"},{"mercedes","mercedes"},{"amg gt","mercedes"},{"amg","mercedes"},
+            {"mclaren","mclaren"},{"ford","ford"},{"mustang","ford"},{"corvette","corvette"},{"chevrolet","chevrolet"},
             {"toyota","toyota"},{"peugeot","peugeot"},{"lamborghini","lamborghini"},{"cadillac","cadillac"},
-            {"alpine","alpine"},{"lexus","lexus"}
+            {"alpine","alpine"},{"lexus","lexus"},{"oreca","oreca"},{"ligier","ligier"},{"ginetta","ginetta"},
+            {"duqueine","duqueine"},{"adess","adess"},{"isotta","isotta"},{"glickenhaus","glickenhaus"},
+            {"vanwall","vanwall"},{"genesis","genesis"}
         };
         public static string Make(Driver driver)
         {
