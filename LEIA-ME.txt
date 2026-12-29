@@ -1,6 +1,11 @@
-ATUALIZAÇÃO 0.14.0 — REBRANDING WEC BROADCAST / LE MANS PITWALL
-- Nova identidade visual profissional de automobilismo: paleta Carbono + Âmbar Endurance (#FF7A18), novo emblema vetorial geométrico "A" no app, ícone e instalador, e linguagem visual unificada em todos os 7 cards da pista (moldura chanfrada de transmissão WEC, torre de classificação com destaque âmbar, gráfico de pedais com preenchimento de área e barra de delta técnica).
-- Novo painel de controle desktop reorganizado em 5 abas claras (01 Cockpit, 02 Volante e Pedais, 03 Chat por Voz, 04 Treino Offline, 05 Sistema) com barra de título escura nativa, switches modernos, seletores 100% escuros e gavetas expansíveis "Avançado" para manter tudo limpo e intuitivo.
+ATUALIZAÇÃO 0.14.0 — VERSÃO COMPLETA PARA DISTRIBUIÇÃO (WINDOWS x64)
+- Nova identidade visual WEC Broadcast / Le Mans Pitwall em todos os 8 painéis da pista (Pedais e Motor, Classificação, Delta Central, Assistente de Frenagem, Lap Timer, Pneus e Danos, Combustível · VE e Mapa da Pista), com fonte geral, opacidade compartilhada opcional e engrenagem individual por painel.
+- Painel de controle reorganizado em 7 abas diretas (01 Cockpit, 02 Volante, 03 Chat por Voz, 04 Frenagem, 05 Coach & Spotter, 06 Treino Offline, 07 Sistema) + janela dedicada Análise de Voltas & Replay Pro.
+- Assistente de Frenagem sob o retrovisor com porcentagem (%) de freio dentro do círculo, 3 bipes + som contínuo de alívio (trail braking) e salvamento automático por circuito, layout, categoria e clima (seco/chuva).
+- Coach IA e Spotter 3D em português com voz neural offline (baixada em 1 clique dentro do app) e silenciamento automático de carros-fantasma no Qualy.
+- Chat por Voz offline com 3 modos (PT -> EN, PT -> PT, EN -> EN) e download 1-clique do pacote de voz dentro do app.
+- Estratégia de corrida completa: Energia Virtual (VE) nativa, Combustível, pit stops restantes e desgaste de pneus por volta com recomendação de troca.
+- Novo instalador nativo Windows Installer (.msi) compacto (~14 MB), sem necessidade de administrador, preservando todas as configurações e dados em %LOCALAPPDATA%\ArthurLMUOverlay.
 
 ATUALIZAÇÃO 0.13.4 / 0.13.3
 - Aviso "PROCESSANDO" inteligente por cor (Verde vs Amarelo / Laranja / Vermelho): se você escapar da pista perdendo tempo (sem ganho no Delta), já processa em VERDE ([ ANÁLISE ] PROCESSANDO • OK) sem mandar tirar o pé; só pede TIRE O PÉ quando o corte gerou ganho de tempo ou risco real (Amarelo / Laranja / Vermelho), voltando para VERDE assim que você devolve o tempo ganho.

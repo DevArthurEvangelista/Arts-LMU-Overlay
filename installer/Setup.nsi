@@ -90,11 +90,14 @@ Section "Arts LMU OVERLAY" SEC_MAIN
   SetOverwrite on
 
   !insertmacro SmoothProgress "Instalando núcleo gráfico e motor de telemetria..."
-  File "..\LMUOverlay.exe"
-  File "..\LMUOverlay.exe.config"
+  File "..\bin\Release\net48\LMUOverlay.exe"
+  File "..\bin\Release\net48\LMUOverlay.exe.config"
 
-  !insertmacro SmoothProgress "Configurando bibliotecas de áudio e captura DirectInput..."
-  File "..\NAudio*.dll"
+  !insertmacro SmoothProgress "Configurando bibliotecas de áudio e captura do volante..."
+  File "..\bin\Release\net48\NAudio*.dll"
+  File "..\bin\Release\net48\Microsoft.Win32.Registry.dll"
+  File "..\bin\Release\net48\System.Security.AccessControl.dll"
+  File "..\bin\Release\net48\System.Security.Principal.Windows.dll"
 
   !insertmacro SmoothProgress "Integrando runtime supervisionado Sector (treino offline)..."
   File "..\assets\SectorRuntime-1.0.0.zip"
@@ -103,7 +106,8 @@ Section "Arts LMU OVERLAY" SEC_MAIN
 !if /FileExists "..\Whisper\whisper-cli.exe"
   !insertmacro SmoothProgress "Instalando motor local de reconhecimento de voz (Whisper)..."
   SetOutPath "$INSTDIR\Whisper"
-  File "..\Whisper\*.*"
+  File "..\Whisper\whisper-cli.exe"
+  File "..\Whisper\*.dll"
 !endif
 
   !insertmacro SmoothProgress "Registrando licenças de terceiros e documentação..."
@@ -146,6 +150,9 @@ Section "Uninstall"
   Delete "$SMPROGRAMS\Arts LMU OVERLAY.lnk"
   Delete "$INSTDIR\LMUOverlay.exe"
   Delete "$INSTDIR\NAudio*.dll"
+  Delete "$INSTDIR\Microsoft.Win32.Registry.dll"
+  Delete "$INSTDIR\System.Security.AccessControl.dll"
+  Delete "$INSTDIR\System.Security.Principal.Windows.dll"
   Delete "$INSTDIR\LMUOverlay.exe.config"
   Delete "$INSTDIR\SectorRuntime-1.0.0.zip"
   Delete "$INSTDIR\LEIA-ME.txt"

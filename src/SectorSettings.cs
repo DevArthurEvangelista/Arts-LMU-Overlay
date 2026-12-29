@@ -61,7 +61,12 @@ namespace Arthur.LmuOverlay
 
         void BuildSectorPage(SettingsPage page)
         {
-            PageHeading(page, "06 · TREINO POR TRECHO", "Treino Offline (Sector)", "Salve qualquer ponto antes de uma curva (F6) e retorne instantaneamente (F7) para repetir até dominar.");
+            if (string.IsNullOrWhiteSpace(settings.LmuExecutablePath))
+            {
+                string detected = LmuLaunchPath.TryAutoDetect();
+                if (!string.IsNullOrEmpty(detected)) settings.LmuExecutablePath = detected;
+            }
+            PageHeading(page, "06 · TREINO POR TRECHO", "Treino por Trecho (Offline)", "Salve qualquer ponto antes de uma curva (F6) e volte instantaneamente (F7) para repetir até dominar.");
 
             // Step 1: Launch Offline without EAC
             var launchCard = new SettingsCard { Height = 224, AccentTop = true, Margin = new Padding(0, 0, 0, 14) };
@@ -85,7 +90,7 @@ namespace Arthur.LmuOverlay
             launchGrid.Controls.Add(launchActions, 0, 2);
             selectGame = Button("Selecionar pasta do LMU", SelectGameFolder, PitButtonKind.Secondary);
             launchActions.Controls.Add(selectGame);
-            launchGame = Button("Iniciar LMU sem EAC", delegate
+            launchGame = Button("Abrir LMU (treino offline)", delegate
             {
                 if (!TrainingKeysAvailable()) { UpdateSector(); return; }
                 sectorUiError = "";
@@ -99,7 +104,7 @@ namespace Arthur.LmuOverlay
             launchStatus.TextAlign = ContentAlignment.MiddleLeft;
             launchGrid.Controls.Add(launchStatus, 0, 3);
 
-            var launchHint = Label("Selecione a pasta uma vez. Ao entrar no treino offline, a conexão é automática. Para jogar online, abra pela Steam com EAC.", 34);
+            var launchHint = Label("Abre o LMU sem anti-cheat (só treino offline) e conecta automaticamente. Para jogar online, abra pela Steam.", 34);
             launchHint.ForeColor = Theme.Muted;
             launchHint.Font = new Font(Theme.BodyFont, 8.5f);
             launchHint.Dock = DockStyle.Fill;
@@ -113,14 +118,14 @@ namespace Arthur.LmuOverlay
             foreach (int rh in new[] { 28, 44, 48, 28 }) step2Grid.RowStyles.Add(new RowStyle(SizeType.Absolute, rh));
             card.Controls.Add(step2Grid);
 
-            var title = Label("PASSO 2  •  Conexão e controle na pista (F6 salvar / F7 retornar)", 26);
+            var title = Label("PASSO 2  •  Status na pista (F6 salvar / F7 voltar)", 26);
             title.Font = new Font(Theme.BodyFont, 11f, FontStyle.Bold);
             title.Dock = DockStyle.Fill;
             step2Grid.Controls.Add(title, 0, 0);
 
             var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, BackColor = Theme.Surface, Margin = new Padding(0), Padding = new Padding(0, 4, 0, 0) };
             step2Grid.Controls.Add(actions, 0, 1);
-            sectorConnect = Button("Conectar treino", delegate
+            sectorConnect = Button("Conectar manualmente", delegate
             {
                 if (!TrainingKeysAvailable()) { UpdateSector(); return; }
                 sectorUiError = "";
@@ -183,7 +188,7 @@ namespace Arthur.LmuOverlay
             }, PitButtonKind.Subtle));
             diagGrid.Controls.Add(diagBtnRow, 0, 2);
 
-            AddCollapsibleSection(page, "Compatibilidade e diagnósticos do Sector", diagCard);
+            AddCollapsibleSection(page, "Compatibilidade e diagnósticos", diagCard);
             UpdateSector();
         }
 
@@ -206,7 +211,7 @@ namespace Arthur.LmuOverlay
             launchStatus.ForeColor = sectorUiError.Length > 0 || lmuLauncher.State.Phase == "error" ? Theme.Brake : Theme.Muted;
             sectorStatus.Text = pending ? "Aguardando o treino offline. Desconectar cancela a espera." : SectorProtocol.Describe(state);
             sectorStatus.ForeColor = state.Phase == "error" ? Theme.Brake : state.Checkpoint ? Theme.Throttle : Theme.Text;
-            sectorDetail.Text = sectorUiError.Length > 0 ? sectorUiError : state.Phase == "active" ? state.Message : state.Phase == "error" ? "Os demais painéis continuam funcionando. Consulte o diagnóstico antes de tentar novamente." : "O delta possui referências próprias, salvas por pista, carro e categoria.";
+            sectorDetail.Text = sectorUiError.Length > 0 ? sectorUiError : state.Phase == "active" ? state.Message : state.Phase == "error" ? "Os demais painéis continuam funcionando. Consulte o diagnóstico antes de tentar novamente." : "Se ocorrer algum erro, abra a pasta de diagnósticos abaixo.";
         }
     }
 }

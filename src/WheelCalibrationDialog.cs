@@ -48,7 +48,7 @@ namespace Arthur.LmuOverlay
         {
             prompt.Text=step==0 ? "1. Deixe o volante reto, no centro.\nSegure parado e clique em Capturar centro." : step==1 ?
                 "2. Gire exatamente 90° para a DIREITA.\nÉ um quarto de volta a partir do centro.\nSegure e clique em Capturar 90°." :
-                "3. Continue até 180° para a DIREITA.\nÉ meia volta a partir do centro.\nVamos conferir se a leitura continua proporcional além de 90°.";
+                "3. Continue até 180° para a DIREITA (meia volta).\nSegure parado e clique abaixo para validar e salvar.";
             capture.Text=step==0 ? "Capturar centro" : step==1 ? "Capturar 90°" : "Validar 180° e salvar";
         }
         void UpdateLive()

@@ -64,8 +64,9 @@ namespace Arthur.LmuOverlay
             public Projection(LearningComparison c,Rectangle box,bool zoomFollow,LearningCursorSnapshot snap)
             {
                 bool useB = CanOverlayB(c);
-                var bSamples = useB ? (c.AlignedSamplesB != null && c.AlignedSamplesB.Length > 0 ? c.AlignedSamplesB : c.B.Samples) : new LearningSample[0];
-                var points = c.A.Samples.Concat(bSamples).Where(Coordinate).ToArray();
+                var aSamples = c != null && c.A != null && c.A.Samples != null ? c.A.Samples : new LearningSample[0];
+                var bSamples = useB ? (c.AlignedSamplesB != null && c.AlignedSamplesB.Length > 0 ? c.AlignedSamplesB : (c.B.Samples ?? new LearningSample[0])) : new LearningSample[0];
+                var points = aSamples.Concat(bSamples).Where(Coordinate).ToArray();
                 if(points.Length==0) { scale=1;return; }
 
                 double viewLeft = box.Left + 22, viewTop = box.Top + 42;
@@ -130,7 +131,8 @@ namespace Arthur.LmuOverlay
             LearningCursorSnapshot snap = cursorDist >= 0 ? c.SampleAtDistance(cursorDist, realTimeGhost) : null;
             var project = new Projection(c,box,zoomFollow,snap);
             bool overlayB = CanOverlayB(c);
-            var bSamples = overlayB ? (c.AlignedSamplesB != null && c.AlignedSamplesB.Length > 0 ? c.AlignedSamplesB : c.B.Samples) : new LearningSample[0];
+            var aSamples = c.A != null && c.A.Samples != null ? c.A.Samples : new LearningSample[0];
+            var bSamples = overlayB ? (c.AlignedSamplesB != null && c.AlignedSamplesB.Length > 0 ? c.AlignedSamplesB : (c.B.Samples ?? new LearningSample[0])) : new LearningSample[0];
 
             var clipRect = new Rectangle(box.X+6,box.Y+36,Math.Max(10,box.Width-12),Math.Max(10,box.Height-82));
             var mapState = g.Save();
@@ -141,16 +143,16 @@ namespace Arthur.LmuOverlay
             using(var edgePen=new Pen(AsphaltEdge,roadWidth+2.5f) { StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round })
             using(var roadPen=new Pen(AsphaltColor,roadWidth) { StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round })
             {
-                for(int i=1;i<c.A.Samples.Length;i++)
+                for(int i=1;i<aSamples.Length;i++)
                 {
-                    if(!MapLink(c.A.Samples[i-1],c.A.Samples[i])) continue;
-                    var p=project.Point(c.A.Samples[i-1]);var q=project.Point(c.A.Samples[i]);
+                    if(!MapLink(aSamples[i-1],aSamples[i])) continue;
+                    var p=project.Point(aSamples[i-1]);var q=project.Point(aSamples[i]);
                     g.DrawLine(edgePen,p,q);
                 }
-                for(int i=1;i<c.A.Samples.Length;i++)
+                for(int i=1;i<aSamples.Length;i++)
                 {
-                    if(!MapLink(c.A.Samples[i-1],c.A.Samples[i])) continue;
-                    var p=project.Point(c.A.Samples[i-1]);var q=project.Point(c.A.Samples[i]);
+                    if(!MapLink(aSamples[i-1],aSamples[i])) continue;
+                    var p=project.Point(aSamples[i-1]);var q=project.Point(aSamples[i]);
                     g.DrawLine(roadPen,p,q);
                 }
             }
@@ -160,9 +162,9 @@ namespace Arthur.LmuOverlay
             {
                 using(var selPen=new Pen(Color.FromArgb(145,255,255,255),project.Zoomed ? 12f : 9f) { StartCap=LineCap.Round,EndCap=LineCap.Round })
                 {
-                    for(int i=1;i<c.A.Samples.Length;i++)
+                    for(int i=1;i<aSamples.Length;i++)
                     {
-                        var a=c.A.Samples[i-1];var b=c.A.Samples[i];if(!MapLink(a,b)) continue;
+                        var a=aSamples[i-1];var b=aSamples[i];if(!MapLink(a,b)) continue;
                         if(Segment(c,(a.Distance+b.Distance)/2)==selected) g.DrawLine(selPen,project.Point(a),project.Point(b));
                     }
                 }
@@ -182,9 +184,9 @@ namespace Arthur.LmuOverlay
             //    in full overview colored by microsector gain (green) / loss (red) with subtle orange when cursor active!
             using(var aPen=new Pen(CarAColor,project.Zoomed ? 3.4f : 3.2f) { StartCap=LineCap.Round,EndCap=LineCap.Round })
             {
-                for(int i=1;i<c.A.Samples.Length;i++)
+                for(int i=1;i<aSamples.Length;i++)
                 {
-                    var a=c.A.Samples[i-1];var b=c.A.Samples[i];if(!MapLink(a,b)) continue;
+                    var a=aSamples[i-1];var b=aSamples[i];if(!MapLink(a,b)) continue;
                     if(!project.Zoomed)
                     {
                         int segment=Segment(c,(a.Distance+b.Distance)/2);

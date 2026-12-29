@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Threading;
 using NAudio.Wave;
 using NAudio.Wave.SampleProviders;
@@ -501,6 +502,9 @@ namespace Arthur.LmuOverlay
             return trimmed;
         }
 
+        [DllImport("winmm.dll")]
+        static extern int waveOutGetNumDevs();
+
         bool EnsureMixerLocked()
         {
             if (disposed) return false;
@@ -524,7 +528,7 @@ namespace Arthur.LmuOverlay
 
             try
             {
-                if (WaveOut.DeviceCount <= 0) { lastInitFailTicks = nowTicks; return false; }
+                if (waveOutGetNumDevs() <= 0) { lastInitFailTicks = nowTicks; return false; }
                 mixer = new MixingSampleProvider(MixerFormat) { ReadFully = true };
                 mixer.AddMixerInput(continuousTone);
                 output = new WaveOutEvent { DesiredLatency = 60, NumberOfBuffers = 3 };

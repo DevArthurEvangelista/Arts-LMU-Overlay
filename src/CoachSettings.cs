@@ -62,14 +62,17 @@ namespace Arthur.LmuOverlay
             if (coachPiperStatus == null) return;
 
             string wantedVoice = PiperVoiceCatalog.NormalizeId(settings.CoachVoiceId);
+            string friendlyWanted = PiperVoiceCatalog.FriendlyName(wantedVoice);
             bool wantedInstalled = PiperVoiceEngine.IsVoiceInstalled(wantedVoice);
+            bool enginePresent = File.Exists(Path.Combine(PiperVoiceEngine.InstallDirectory, "piper.exe"));
             bool installing = PiperVoiceEngine.IsInstalling;
             if (coachInstallBtn != null)
             {
                 coachInstallBtn.Enabled = !installing;
+                coachInstallBtn.Kind = (!wantedInstalled && !installing) ? PitButtonKind.Primary : PitButtonKind.Secondary;
                 coachInstallBtn.Text = installing
-                    ? "Baixando voz Piper..."
-                    : (wantedInstalled ? "Reinstalar voz selecionada" : "Baixar voz selecionada (~63 MB)");
+                    ? "Baixando voz..."
+                    : (wantedInstalled ? "Reinstalar voz" : (enginePresent ? "Baixar voz (~63 MB)" : "Baixar voz (~85 MB)"));
             }
 
             if (installing && !string.IsNullOrEmpty(coachInstallMessage))
@@ -84,13 +87,13 @@ namespace Arthur.LmuOverlay
             }
             else if (!wantedInstalled && PiperVoiceEngine.IsInstalled)
             {
-                coachPiperStatus.Text = "Voz selecionada (" + wantedVoice + ") ainda não baixada — usando " + PiperVoiceEngine.InstalledVoiceName + " até baixar.";
+                coachPiperStatus.Text = "Voz " + friendlyWanted + " ainda não baixada — usando " + PiperVoiceCatalog.FriendlyName(PiperVoiceEngine.InstalledVoiceName) + " até baixar.";
                 coachPiperStatus.ForeColor = Theme.Accent;
             }
             else
             {
                 coachPiperStatus.Text = coachAudio.EngineSummary;
-                coachPiperStatus.ForeColor = PiperVoiceEngine.IsInstalled ? Theme.Throttle : Theme.Muted;
+                coachPiperStatus.ForeColor = PiperVoiceEngine.IsInstalled ? Theme.Throttle : Theme.Accent;
             }
 
             if (coachLiveSummary != null)
@@ -138,7 +141,7 @@ namespace Arthur.LmuOverlay
 
                 if (merged.Count == 0)
                 {
-                    coachTipsFeed.Text = "Nenhum aviso registrado ainda nesta sessão.\nNa pista, o Spotter avisa carros ao lado (0 ms), acidentes, bandeiras e track limits; o Coach orienta frenagem, balanço de freio, trail braking e saída.";
+                    coachTipsFeed.Text = "Nenhum aviso ainda nesta sessão.\nEntre na pista no LMU para ouvir o Spotter (carros ao lado, bandeiras e acidentes) e o Coach (freio, balanço e pneus).";
                     coachTipsFeed.ForeColor = Theme.Muted;
                 }
                 else
@@ -161,7 +164,7 @@ namespace Arthur.LmuOverlay
         {
             if (PiperVoiceEngine.IsInstalling) return;
             string voiceId = PiperVoiceCatalog.NormalizeId(settings.CoachVoiceId);
-            coachInstallMessage = "Iniciando download da voz neural " + voiceId + "...";
+            coachInstallMessage = "Iniciando download da voz " + PiperVoiceCatalog.FriendlyName(voiceId) + "...";
             UpdateCoachStatusText();
 
             PiperVoiceEngine.StartInstallVoiceAsync(
@@ -202,8 +205,8 @@ namespace Arthur.LmuOverlay
             PageHeading(
                 page,
                 "05 · COACH IA E SPOTTER",
-                "Coach IA • Spotter 3D • Voz Neural",
-                "Tudo já vem calibrado no padrão ideal: Spotter 3D (0 ms), bandeira azul multiclasse, track limits, travamento por eixo, trail braking e pneus.");
+                "Coach IA e Spotter",
+                "Avisos por voz em português: carros ao lado, bandeiras, acidentes e dicas de pilotagem na pista.");
 
             // Card 1: Clean single master toggle + Neural Voice selector + Volume + Test
             var mainCard = new SettingsCard { Height = 264, AccentTop = true, Margin = new Padding(0, 0, 0, 14) };
@@ -214,7 +217,7 @@ namespace Arthur.LmuOverlay
             foreach (int h in new[] { 38, 38, 38, 32, 34, 46 }) vGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, h));
             mainCard.Controls.Add(vGrid);
 
-            var enableChk = Check("Ativar Coach IA e Spotter 3D na pista", settings.CoachEnabled, v =>
+            var enableChk = Check("Ativar Coach IA e Spotter na pista", settings.CoachEnabled, v =>
             {
                 settings.CoachEnabled = v;
                 settings.SpotterEnabled = v;
@@ -228,28 +231,29 @@ namespace Arthur.LmuOverlay
             vGrid.Controls.Add(enableChk, 0, 0);
             vGrid.SetColumnSpan(enableChk, 2);
 
-            var voiceSelect = SettingsUi.Select("Voz neural em português");
+            var voiceSelect = SettingsUi.Select("Voz em português");
             voiceSelect.Items.AddRange(PiperVoiceCatalog.DisplayNames);
             voiceSelect.SelectedIndex = PiperVoiceCatalog.IndexOf(settings.CoachVoiceId);
             voiceSelect.SelectedIndexChanged += delegate
             {
                 string chosen = PiperVoiceCatalog.VoiceIdAt(voiceSelect.SelectedIndex);
+                string friendly = PiperVoiceCatalog.FriendlyName(chosen);
                 settings.CoachVoiceId = chosen;
                 coachInstallMessage = "";
                 PiperVoiceEngine.SelectedVoiceId = chosen;
                 if (PiperVoiceEngine.IsVoiceInstalled(chosen))
                 {
                     if (settings.CoachEnabled) PiperVoiceEngine.PrewarmSpotterBankAsync();
-                    saved.Text = "Voz neural trocada para " + chosen + ".";
+                    saved.Text = "Voz trocada para " + friendly + ".";
                 }
                 else
                 {
-                    saved.Text = "Voz " + chosen + " ainda não está baixada — clique em 'Baixar voz selecionada'.";
+                    saved.Text = "Voz " + friendly + " ainda não baixada — clique em 'Baixar voz'.";
                 }
                 Changed();
                 UpdateCoachStatusText();
             };
-            AddDeltaRow(vGrid, 1, "Voz neural (Piper pt-BR)", voiceSelect);
+            AddDeltaRow(vGrid, 1, "Voz em português", voiceSelect);
 
             var volNum = Number(settings.CoachVolume, 10, 100, 5, v =>
             {
@@ -258,7 +262,7 @@ namespace Arthur.LmuOverlay
             }, "Volume da voz do Coach e Spotter em porcentagem");
             AddDeltaRow(vGrid, 2, "Volume da voz (%)", volNum);
 
-            var presetNote = Label("Padrão fixo: modo Automático (Treino / Qualy / Corrida) • Spotter lateral 3D + bandeiras + travamento + trail braking + pneus.", 30);
+            var presetNote = Label("Ajusta automaticamente os avisos para Treino, Qualificação (sem carros-fantasma) ou Corrida.", 30);
             presetNote.ForeColor = Theme.Muted;
             presetNote.Font = new Font(Theme.BodyFont, 8.4f);
             presetNote.Dock = DockStyle.Fill;
@@ -272,13 +276,18 @@ namespace Arthur.LmuOverlay
             vGrid.SetColumnSpan(coachPiperStatus, 2);
 
             var vActions = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, BackColor = Theme.Surface, Padding = new Padding(0, 4, 0, 0) };
-            coachTestBtn = Button("Testar voz do Coach", () =>
+            coachTestBtn = Button("Testar Coach", () =>
             {
                 saved.Text = "Reproduzindo frase de teste do Coach...";
                 coachAudio.PreviewTest(settings.CoachVolume);
             }, PitButtonKind.Primary);
             vActions.Controls.Add(coachTestBtn);
-            coachInstallBtn = Button("Baixar voz selecionada", StartPiperVoiceInstall, PitButtonKind.Secondary);
+            vActions.Controls.Add(Button("Testar Spotter", () =>
+            {
+                saved.Text = "Reproduzindo sequência do Spotter...";
+                coachAudio.PreviewSpotterSequence(settings.CoachVolume);
+            }, PitButtonKind.Secondary));
+            coachInstallBtn = Button("Baixar voz (~85 MB)", StartPiperVoiceInstall, PitButtonKind.Secondary);
             vActions.Controls.Add(coachInstallBtn);
             vGrid.Controls.Add(vActions, 0, 5);
             vGrid.SetColumnSpan(vActions, 2);
@@ -317,16 +326,6 @@ namespace Arthur.LmuOverlay
                 if (coachTracker != null) coachTracker.ClearRecentTips();
                 if (spotterTracker != null) spotterTracker.ClearRecentCalls();
                 UpdateCoachStatusText();
-            }, PitButtonKind.Subtle));
-            feedActions.Controls.Add(Button("Abrir pasta Piper", () =>
-            {
-                try
-                {
-                    string dir = PiperVoiceEngine.InstallDirectory;
-                    Directory.CreateDirectory(dir);
-                    Process.Start("explorer.exe", "\"" + dir + "\"");
-                }
-                catch (Exception ex) { saved.Text = ex.Message; }
             }, PitButtonKind.Subtle));
             fGrid.Controls.Add(feedActions, 0, 3);
             fGrid.SetColumnSpan(feedActions, 2);

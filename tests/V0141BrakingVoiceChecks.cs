@@ -219,8 +219,9 @@ partial class Checks
             var fPrep = MakeBrakingFrame("Fuji Speedway", 4563, "LMGT3", "Porsche 911 GT3 R", z0 - 72.0, speed, 202.5, 52.5); // ~1.03s
             tracker.Apply(fPrep);
             tracker.Apply(fPrep); // duplicate must NOT double-beep
-            Assert(fPrep.Braking.Stage == BrakingStage.Prepare && sound.Played.Count == 1 && sound.Played[0] == BrakingStage.Prepare,
-                "~1s before braking point enters PREPARE and fires soft pip once");
+            Assert(fPrep.Braking.Stage == BrakingStage.Prepare && sound.Played.Count == 1 && sound.Played[0] == BrakingStage.Prepare
+                && fPrep.Braking.PeakBrakePressure >= 0.45 && fPrep.Braking.PeakBrakePressure <= 1.0,
+                "~1s before braking point enters PREPARE, exposes PeakBrakePressure for circle % readout, and fires soft pip once");
 
             var fBrake = MakeBrakingFrame("Fuji Speedway", 4563, "LMGT3", "Porsche 911 GT3 R", z0 + 1.0, 240.0, 203.5, 53.5);
             tracker.Apply(fBrake);
@@ -1345,6 +1346,47 @@ partial class Checks
         Assert(spkForm.SpotterSpoken.Count == 0,
             "transient LapInvalid cleared within 2.4s (lift-off NFA) does not emit false Track Limits voice alert");
 
+        // A7b. Spotter in LMU Private Qualifying (Session 5..8): silences lateral, blue flag & accident calls (other cars are ghosts),
+        // while keeping Track Limits and Flat Tyre warnings active!
+        var spkQualy = new FakeCoachSpeaker();
+        var spotQualy = new SpotterTracker(spkQualy);
+        spotQualy.UpdateOptions(new SpotterRuntimeOptions { Enabled = true, VolumePercent = 85, AllowAudioPlayback = true });
+        double qt = 5.0;
+        var ghostRight = new Driver { Id = 21, Class = "LMGT3", Speed = 200, WorldX = 2.4, WorldY = 0, WorldZ = 0.5, LapDistance = 1200 };
+        var ghostHyper = new Driver { Id = 22, Class = "Hypercar", Speed = 270, WorldX = 0, WorldY = 0, WorldZ = -45, LapDistance = 1155 };
+        var ghostStopped = new Driver { Id = 23, Class = "LMGT3", Speed = 2.0, WorldX = 500, WorldY = 0, WorldZ = 500, LapDistance = 1320 };
+        for (int i = 0; i < 20; i++)
+        {
+            qt += 0.04;
+            var fq = MakeSpotterFrame(qt, 200, 0, 0, 0, 0, 1, 1200, "LMGT3", ghostRight, ghostHyper, ghostStopped);
+            fq.Session = 5; // Qualifying 1 (private/solo in LMU)
+            spotQualy.Apply(fq);
+        }
+        Assert(spkQualy.SpotterSpoken.Count == 0,
+            "Spotter stays silent on lateral/blue-flag/accident ghost cars during LMU Qualifying (Session 5..8)");
+        qt += 1.0;
+        var fqFlat = MakeSpotterFrame(qt, 190, 0, 0, 0, 0, 1, 1400, "LMGT3");
+        fqFlat.Session = 5;
+        fqFlat.Tyres[0].Flat = true;
+        spotQualy.Apply(fqFlat);
+        Assert(spkQualy.SpotterSpoken.Count == 1 && spkQualy.SpotterSpoken[0] == "Atenção, furo de pneu!",
+            "Spotter still announces own-car critical alerts (flat tyre / track limits) during Qualifying");
+
+        // A7c. Spotter Full Course Yellow (f.Phase == 6): announces FCY and keeps damage alerts active!
+        var spkFcy = new FakeCoachSpeaker();
+        var spotFcy = new SpotterTracker(spkFcy);
+        spotFcy.UpdateOptions(new SpotterRuntimeOptions { Enabled = true, VolumePercent = 85, AllowAudioPlayback = true });
+        double fcyT = 10.0;
+        var fGreen0 = MakeSpotterFrame(fcyT, 220, 0, 0, 0, 0, 1, 1500, "LMGT3");
+        fGreen0.Phase = 5; fGreen0.Session = 10;
+        spotFcy.Apply(fGreen0);
+        fcyT += 1.0;
+        var fFcyOn = MakeSpotterFrame(fcyT, 180, 0, 0, 0, 0, 1, 1650, "LMGT3");
+        fFcyOn.Phase = 6; fFcyOn.Session = 10; // Full Course Yellow!
+        spotFcy.Apply(fFcyOn);
+        Assert(spkFcy.SpotterSpoken.Any(s => s.Contains("Full course yellow")),
+            "Spotter announces Full Course Yellow when LMU enters Phase=6");
+
         // A8. Core & Delta & Shift Points & Voice Filter regressions
         Assert(Format.Clamp(double.NaN, 0, 1) == 0.0, "Format.Clamp returns lower bound on NaN instead of NaN");
 
@@ -2176,11 +2218,11 @@ partial class Checks
         var bpaFrames = new[]
         {
             new BrakingState { Evaluated = true, HasReference = true, ActiveOnTrack = true, Stage = BrakingStage.Idle, CountdownStep = 0 },
-            new BrakingState { Evaluated = true, HasReference = true, ActiveOnTrack = true, Stage = BrakingStage.Prepare, CountdownStep = 1 },
-            new BrakingState { Evaluated = true, HasReference = true, ActiveOnTrack = true, Stage = BrakingStage.Prepare, CountdownStep = 2 },
-            new BrakingState { Evaluated = true, HasReference = true, ActiveOnTrack = true, Stage = BrakingStage.Prepare, CountdownStep = 3 },
-            new BrakingState { Evaluated = true, HasReference = true, ActiveOnTrack = true, Stage = BrakingStage.BrakeNow, CountdownStep = 4, TargetBrakePressure = 0.94, PlayerBrakePressure = 0.72 },
-            new BrakingState { Evaluated = true, HasReference = true, ActiveOnTrack = true, Stage = BrakingStage.BrakeNow, CountdownStep = 4, TargetBrakePressure = 0.22, PlayerBrakePressure = 0.25 }
+            new BrakingState { Evaluated = true, HasReference = true, ActiveOnTrack = true, Stage = BrakingStage.Prepare, CountdownStep = 1, PeakBrakePressure = 0.94 },
+            new BrakingState { Evaluated = true, HasReference = true, ActiveOnTrack = true, Stage = BrakingStage.Prepare, CountdownStep = 2, PeakBrakePressure = 0.94 },
+            new BrakingState { Evaluated = true, HasReference = true, ActiveOnTrack = true, Stage = BrakingStage.Prepare, CountdownStep = 3, PeakBrakePressure = 0.94 },
+            new BrakingState { Evaluated = true, HasReference = true, ActiveOnTrack = true, Stage = BrakingStage.BrakeNow, CountdownStep = 4, PeakBrakePressure = 0.94, TargetBrakePressure = 0.94, PlayerBrakePressure = 0.72 },
+            new BrakingState { Evaluated = true, HasReference = true, ActiveOnTrack = true, Stage = BrakingStage.BrakeNow, CountdownStep = 4, PeakBrakePressure = 0.94, TargetBrakePressure = 0.22, PlayerBrakePressure = 0.25 }
         };
         using (var bpaSheet = new Bitmap(size.Width * bpaFrames.Length + pad * (bpaFrames.Length + 1), size.Height + pad * 2, PixelFormat.Format32bppPArgb))
         using (var bg = Graphics.FromImage(bpaSheet))

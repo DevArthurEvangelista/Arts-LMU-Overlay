@@ -1,82 +1,141 @@
-# Arts LMU OVERLAY 🏁
+<div align="center">
 
-**Mais informação na pista. Mais clareza para evoluir a cada volta.**
+<img src="assets/BrandLogo.png" alt="Arts LMU OVERLAY" width="96" />
 
-O **Arts LMU OVERLAY** (`v0.14.0`) é um overlay e assistente de telemetria independente para **Le Mans Ultimate** no Windows, pensado para entregar leitura rápida durante a pilotagem, personalização individual por card e ferramentas práticas de evolução de ritmo.
+# Arts LMU OVERLAY
 
-### ⬇️ Download Direto (Somente o Instalador `.exe`)
+**Telemetria ao vivo, Assistente de Frenagem, Coach IA + Spotter 3D em português, Estratégia de Corrida e Análise de Voltas para Le Mans Ultimate.**
 
-Não é necessário baixar a pasta de código do projeto — clique abaixo para baixar apenas o instalador pronto para Windows x64:
+![Windows x64](https://img.shields.io/badge/Windows-10%2F11%20x64-0078D6?style=for-the-badge&logo=windows)
+![.NET Framework 4.8](https://img.shields.io/badge/.NET%20Framework-4.8-512BD4?style=for-the-badge)
+![100% Offline](https://img.shields.io/badge/100%25%20Offline-Sem%20Login-1FA968?style=for-the-badge)
+![Versão](https://img.shields.io/badge/Vers%C3%A3o-0.14.0-FF7A18?style=for-the-badge)
 
-👉 **[Baixar Instalar-Arts-LMU-Overlay-0.14.0.exe](https://github.com/DevArthurEvangelista/Arts-LMU-Overlay/releases/latest/download/Instalar-Arts-LMU-Overlay-0.14.0.exe)** *(ou acesse a [página de Releases](https://github.com/DevArthurEvangelista/Arts-LMU-Overlay/releases/latest))*
-
-> **Nota do Windows ao instalar:** por ser um projeto independente sem certificado comercial pago, na primeira execução o Windows SmartScreen pode exibir *"O Windows protegeu o computador"*. Basta clicar em **Mais informações** → **Executar assim mesmo**.
-
-> **Nota sobre imagens:** a prévia abaixo é gerada pelo próprio motor gráfico do aplicativo com **dados ilustrativos**. Ela demonstra o acabamento visual dos painéis, não uma captura de sessão real dentro do LMU.
-
-![Painel de pedais, volante, RPM, marcha e velocidade](docs/Previa-Arts-LMU-Overlay-0.11.0.png)
-
-![Catálogo dos 8 estilos de volantes disponíveis no aplicativo](docs/Catalogo-Volantes-0.13.0.png)
+</div>
 
 ---
 
-## Principais Funcionalidades
+## Instalação em 3 Passos (Sem precisar de nada extra)
 
-- **Quadro de Classificação da Classe:** colunas fixas (`POS`, `+/−`, `GER`, `PILOTO / CARRO`, `ÚLTIMA`, `MELHOR`, `PNEU`, `GAP GER.` / `Δ SUA VOLTA`, `PEN.`, `BOX`), líder destacado, vizinhos de pista, bandeiras de nacionalidade, logos de fabricantes, compostos de pneus por cor e penalidades (`DT`, `SG` e tempo).
-- **Pedais, Motor e Volante 1:1:** histórico dos **últimos 10 segundos** de freio e acelerador, barras verticais (freio à esquerda, acelerador à direita), arco circular de RPM com alerta visual de troca de marcha, marcha/limitador de box, velocidade, rotação real do volante físico via DirectInput e **8 estilos visuais de volante selecionáveis** (*GT Aberto*, *iRacing Clássico*, *G29*, *G920*, *MOZA*, *Fanatec*, *Thrustmaster* e *PXN*).
-- **Delta Central Transparente (Espelho LMU):** barra horizontal limpa com espessura configurável (`6–28 px`) espelhando em tempo real o delta nativo do próprio LMU (`mDeltaBest`) na sessão, ou comparando contra sua melhor pessoal salva (por pista/carro/classe) e última volta válida.
-- **Cards Opcionais Independentes:**
-  - **Pneus e Danos:** temperatura superficial, pressão (`bar`), desgaste restante, avisos de pneu furado/roda solta e condição de suspensão (`SUSP.`) e aerodinâmica geral (`AERO`).
-  - **Lap Timer:** volta atual, última, melhor, previsão estimada e voltas concluídas.
-  - **Combustível:** volume no tanque, média por volta, autonomia estimada e cálculo para completar a sessão.
-  - **Mapa da Pista:** traçado formado por coordenadas reais exibindo as posições da sua classe.
-- **Módulo Aprendizado:** janela dedicada para revisar voltas válidas/inválidas da sessão e comparar setores oficiais (`S1`, `S2`, `S3`) e microsetores estimados (`100 m`, `200 m` ou `500 m`) no mapa — inclusive frente aos tempos setoriais de outros pilotos da sessão (sem capturar pedais de terceiros).
-- **Treino por Trecho Offline *(Experimental)*:** integração supervisionada com o runtime oficial [Sector](https://github.com/sector-lmu/Sector) (`v1.0.0`) para salvar um ponto da pista (`F6`) e retornar a ele (`F7`) ou por botões vinculados do volante. **Funciona exclusivamente em treino offline iniciado sem Easy Anti-Cheat (EAC) em versão compatível do LMU.**
-- **Chat por Voz Local com Whisper *(Experimental)*:** segure um botão do volante ou tecla vinculada na pista, fale e solte para transcrever localmente via `whisper.cpp` (sem nuvem) e enviar ao *Realtime Chat* do LMU, com indicador visual na tela.
+O instalador oficial (`.msi`, **~14 MB**) já vem pronto para usar — **não precisa de administrador**, não precisa instalar Python e preserva suas configurações em atualizações.
+
+1. **Baixe o instalador:** acesse a aba [**Releases**](https://github.com/DevArthurEvangelista/Arts-LMU-Overlay/releases/latest) e baixe **`Instalar-Arts-LMU-Overlay-0.14.0.msi`**.
+2. **Instale normalmente:** dê dois cliques no `.msi` e clique em **Instalar** (ele cria o atalho **Arts LMU OVERLAY** na Área de Trabalho e no Menu Iniciar).
+3. **Configure o LMU e vá para a pista:** no Le Mans Ultimate, deixe o vídeo em **Janela sem Bordas (*Borderless*)**, abra o **Arts LMU OVERLAY** e entre na pista! Os painéis aparecem automaticamente quando você está pilotando e somem sozinhos nos menus e pausas.
+
+> **Aviso sobre o Windows SmartScreen:** por ser um projeto independente gratuito (sem certificado comercial pago), o Windows pode exibir *"O Windows protegeu o computador"* na primeira execução. Clique em **Mais informações** → **Executar assim mesmo**. O instalador usa o formato nativo do Windows Installer (`.msi`) e todo o código-fonte está aberto neste repositório para conferência.
+
+> **Recursos opcionais baixados em 1 clique dentro do app:** para manter o instalador bem leve (~14 MB), dois pacotes opcionais são baixados **só se você quiser usá-los**, diretamente pela interface do app:
+> - **Voz natural em português (Coach IA & Spotter):** ~85 MB na aba `05 · Coach & Spotter` (funciona 100% offline depois).
+> - **Pacote de voz PT/EN (Chat por Voz no jogo):** ~488 MB na aba `03 · Chat por Voz` (funciona 100% offline com tradução `PT → EN`).
 
 ---
 
-## Atalhos Padrão
+## Prévia Visual dos Painéis
 
-| Atalho | Ação | Contexto |
+> *As imagens abaixo são geradas diretamente pelo motor gráfico nativo do aplicativo.*
+
+### Pedais, ABS / Travamento Progressivo, Volante 1:1 e Motor
+![Painel de pedais, ABS, volante, RPM, marcha e velocidade](docs/previews/pedais-abs.png)
+
+### Assistente de Frenagem (Círculo no Retrovisor com % de Freio + Trail Braking)
+Verde (`-1,5 s`) → Amarelo (`-1,0 s`) → Laranja (`-0,5 s`) mostrando a **pressão de pico esperada (`%`)** → Vermelho diminuindo em tempo real com a **porcentagem de alívio (*trail braking*)** até o ápice + bipes sincronizados.
+
+![Progressão do círculo de frenagem com porcentagem de freio](docs/previews/frenagem-bpa.png)
+
+### Estratégia de Corrida: Combustível + Energia Virtual (VE) + Pneus e Danos
+![Painéis de Combustível, Energia Virtual VE e Pneus e Danos](docs/previews/estrategia-ve-pneus.png)
+
+### Classificação WEC da Classe + Top 3 das Outras Classes
+![Classificação WEC com clima, bandeiras, marcas, compostos e punições](docs/previews/classificacao.png)
+
+### Análise de Voltas & Replay Pro (Mapa Norte-Acima + Carros Lado a Lado + Top 5 Perdas)
+![Análise de Voltas com mapa, zoom nos carros e gráficos sincronizados](docs/previews/analise-voltas.png)
+
+### 8 Estilos Visuais de Volante
+![Catálogo dos 8 estilos de volantes disponíveis](docs/previews/catalogo-volantes.png)
+
+---
+
+## Tudo que o App Faz
+
+### 8 Painéis Independentes na Pista (`01 · Cockpit`)
+Cada painel pode ser ligado/desligado, arrastado e redimensionado livremente, com engrenagem **`⚙`** individual para **opacidade** e **tamanho da fonte**, além de **fonte geral** e acompanhamento automático de monitor (troque o LMU de tela sem reajustar nada):
+
+- **Pedais e Motor:** gráfico dos últimos **10 segundos** (Acelerador verde, Freio vermelho, linha amarela de **ABS** em GT3 e **travamento progressivo de roda** em Hypercar/LMP2/GTE), barras verticais, volante 1:1 com arco de RPM e **pontos ótimos de troca para todos os 10 LMGT3**, marcha, velocidade e limitador de box. Pode ser usado **junto** ou **separado em 3 painéis independentes**.
+- **Classificação:** sua classe + Top 3 das outras classes em multiclasse, cabeçalho de clima/pista, bandeiras, logos das montadoras, compostos de pneus por cor, gap/delta, punições (`DT`, `SG`, tempo) e status de box.
+- **Delta Central:** espelho 1:1 do delta nativo do LMU (`Melhor da sessão`, `Melhor pessoal` ou `Última volta válida`), aviso colorido de setores (`S1`/`S2`/`S3`) e alertas inteligentes de *Track Limits* em tempo real (`PROCESSANDO • TIRE O PÉ` / `OK` / pontos acumulados na corrida).
+- **Assistente de Frenagem:** círculo minimalista sob o retrovisor com **porcentagem (`%`) de pressão de freio**, 3 bipes de preparação e som contínuo de alívio (*trail braking*). **Não vem com voltas pré-gravadas de terceiros** — na sua 1ª volta limpa na pista (ou de outro piloto rápido da mesma classe na sessão), ele grava automaticamente os pontos reais separados por **circuito, layout, categoria e clima (seco/chuva)**!
+- **Lap Timer:** volta atual, última, melhor tempo, previsão da volta e contador de voltas.
+- **Pneus e Danos:** composto, temperaturas térmicas fiéis ao LMU, pressão (`bar`), desgaste por volta (`%/v`), previsão do pior pneu até o fim da corrida (com recomendação de troca) e danos de suspensão/aerodinâmica.
+- **Combustível · VE:** tanque, **Energia Virtual (VE)** nativa em Hypercar/LMGT3, média das últimas 5 voltas, autonomia, pit stops restantes, fator limitante (`VE` vs `COMB.`) e recarga segura no box (`+0,5 v`).
+- **Mapa da Pista:** traçado real com orientação correta (Norte para cima) e carros coloridos por classe.
+
+### Coach IA & Spotter 3D em Português (`05 · Coach & Spotter`)
+- **Spotter 3D instantâneo:** *"Carro na esquerda/direita"*, *"Ainda na esquerda/direita"*, *"Três alinhados"*, *"Livre"*, *"Acidente na frente/atrás"*, *"Bandeira amarela no setor X"*, *"Full course yellow"*, *"Bandeira azul, carro mais rápido chegando"*, *"Track limits"* e *"Furo de pneu / peça solta"*.
+  - Em **Classificação (Qualy)**, onde no LMU os outros carros são fantasmas, o Spotter silencia automaticamente avisos laterais, acidentes e bandeira azul, mantendo ativos apenas alertas do seu carro (*track limits* e danos).
+- **Coach IA de Telemetria:** analisa suas curvas a 125 Hz e fala dicas objetivas em português — travamento dianteiro/traseiro com sugestão de **Balanço de Freio (Brake Bias)**, soltura brusca do freio (*trail braking*), ABS excessivo, patinagem na saída, pneu frio/superaquecido e **resumo de 1 frase na reta principal** apontando a curva onde você mais perdeu tempo na volta anterior.
+
+### Chat por Voz Offline com Tradução (`03 · Chat por Voz`)
+- Segure um botão do volante (ou tecla) na pista, fale e solte — o texto é transcrito localmente (sem nuvem) e enviado automaticamente no chat do LMU.
+- **3 modos na ponta do dedo:** toque rápido alterna entre **`PT → EN`** (fala em português, envia traduzido para inglês), **`PT → PT`** e **`EN → EN`**, ou configure atalhos diretos para cada idioma.
+- Filtro inteligente bloqueia ruído/silêncio (`[BLANK_AUDIO]`) para nunca mandar mensagens vazias no chat.
+
+### Análise de Voltas & Replay Pro (`Análise de Voltas`)
+- Grava automaticamente suas voltas e de outros pilotos na sessão (25 Hz).
+- Compare sua volta com outra volta sua, com o mais rápido da pista ou importe referências **MoTeC `.ld` / `.zip`** (alinhamento automático no mapa).
+- **Top 5 Maiores Perdas** clicável, replay em tempo real com **miniaturas dos 2 carros**, modo **Zoom nos Carros** para ver traçado/linha lado a lado e gráficos sincronizados de Delta, Velocidade e Pedais.
+
+### Treino por Trecho Offline (`06 · Treino Offline`)
+- Integração supervisionada com o runtime [Sector](https://github.com/sector-lmu/Sector) (`v1.0.0`): salve qualquer ponto antes de uma curva (`F6` ou botão do volante) e volte instantaneamente (`F7`) para repetir a curva dezenas de vezes.
+- Detecta automaticamente a pasta do LMU na Steam. Funciona **exclusivamente em treino offline sem EAC**; modos online são bloqueados por segurança.
+
+---
+
+## Atalhos Rápidos
+
+| Atalho | Ação | Onde funciona |
 | :--- | :--- | :--- |
-| `F8` *(configurável)* | Mostrar / ocultar todos os overlays | Na pista |
-| `Ctrl + Alt + O` | Abrir painel de configurações | Global |
-| `Ctrl + Alt + L` | Ativar / travar modo **Posicionar** | Global |
-| `Esc` | Concluir posicionamento dos cards | Modo Posicionar |
-| `F6` / `F7` *(ou botões do volante)* | Salvar ponto / Retornar ao ponto salvo | Somente Treino por Trecho offline conectado |
+| **`F8`** *(configurável)* | Mostrar / ocultar todos os overlays | Na pista |
+| **`Ctrl + Alt + L`** | Posicionar / redimensionar painéis na tela | Global *(funciona até com o LMU fechado)* |
+| **`Esc`** | Travar painéis após posicionar | Modo posicionar |
+| **`Ctrl + Alt + O`** | Reabrir a janela de configurações | Global |
+| **`F6` / `F7`** *(ou volante)* | Salvar ponto / Voltar ao ponto salvo | Somente Treino Offline conectado |
+
+> **Dica:** fechar a janela de configurações no **`X`** minimiza o app para a **bandeja do Windows** (junto ao relógio) mantendo os overlays ativos na pista. Para fechar completamente, clique em **Encerrar app**.
 
 ---
 
-## Instalação e Requisitos
+## Perguntas Frequentes (FAQ)
 
-- **Sistema:** Windows 10/11 **64 bits** com **.NET Framework 4.8** (já incluso no Windows atualizado).
-- **No Jogo:** configure o Le Mans Ultimate em modo **Janela sem bordas (*Borderless*)** para que os overlays apareçam sobre a tela.
-- **Instalação rápida:** baixe o instalador `Instalar-Arts-LMU-Overlay-0.12.11.exe` na aba **Releases** (não requer privilégios de administrador e preserva todas as suas configurações anteriores).
+**Os painéis não aparecem no jogo. O que fazer?**
+Verifique se o Le Mans Ultimate está em modo **Janela sem Bordas (*Borderless*)** nas configurações de vídeo. Em Tela Cheia Exclusiva o Windows bloqueia qualquer overlay.
 
-Consulte os guias detalhados na pasta `docs/`:
-- [Guia de Instalação e Compilação](docs/INSTALLATION.md)
-- [Guia de Configuração e Uso](docs/CONFIGURATION.md)
-- [Solução de Problemas (Troubleshooting)](docs/TROUBLESHOOTING.md)
-- [Documentação Mestre do Projeto](docs/MASTER_PROJECT.md)
-- [Histórico de Versões (Changelog)](CHANGELOG.md)
-- [Manual Completo em Texto](LEIA-ME.txt)
+**O Assistente de Frenagem está só com um círculo tracejado escrito `REC` na 1ª volta. É normal?**
+Sim! O instalador não traz tempos pessoais de terceiros. Complete **1 volta limpa** na pista (ou deixe algum piloto da mesma classe completar 1 volta na sessão) que o círculo ativa automaticamente na volta seguinte e salva essa pista/layout/classe no seu PC.
+
+**Onde ficam salvos meus ajustes, voltas e vozes baixadas?**
+Tudo fica salvo em `%LOCALAPPDATA%\ArthurLMUOverlay\` (suas configurações, voltas gravadas, pontos de frenagem e modelos de voz baixados). Atualizar ou reinstalar o app pelo `.msi` **nunca apaga** seus dados.
+
+**Posso compilar direto do código-fonte?**
+Sim! Requisitos: Windows x64 + [.NET SDK](https://dotnet.microsoft.com/download) (com suporte a `.NET Framework 4.8`).
+```powershell
+dotnet build LMUOverlay.csproj -c Release
+dotnet run --project tests\Checks.csproj -c Release -- tests\lmu-fixture.bin
+```
+Para gerar o instalador `.msi` localmente com [WiX Toolset v5](https://wixtoolset.org/):
+```powershell
+wix build installer\ArtsLmuOverlay.wxs -ext WixToolset.UI.wixext -ext WixToolset.Util.wixext -culture pt-BR -arch x64 -o Instalar-Arts-LMU-Overlay-0.14.0.msi
+```
 
 ---
 
-## Status do Projeto e Compatibilidade
+## Créditos e Licenças
 
-- **Versão atual:** `0.13.0` — código-fonte compilado em C# / `.NET Framework 4.8` com **616 verificações automatizadas** cobrindo parser binário, renderização GDI+, persistência, cálculo/espelho de delta, supervisão de protocolo Sector, catálogo de volantes e entrega de chat por voz.
-- **Aviso importante:** testes automatizados validam a lógica interna, mas recursos dependentes de versão do LMU, endpoints locais (`127.0.0.1:6397`), DirectInput e foco de janela devem ser sempre validados em pista após atualizações do jogo.
-
----
-
-## Créditos e Licenças de Terceiros
-
-Os avisos e licenças dos componentes utilizados estão em [`third_party/`](third_party/):
+Consulte a pasta [`third_party/`](third_party/) para todas as licenças de componentes integrados:
 - Leitura de memória compartilhada baseada no ecossistema rFactor 2 / LMU Shared Memory (MIT).
 - [Sector](https://github.com/sector-lmu/Sector) `v1.0.0` empacotado sem modificações em `assets/SectorRuntime-1.0.0.zip` (MIT).
-- [NAudio](https://github.com/naudio/NAudio) `2.2.1` para captura local de áudio (MIT) e integração opcional com [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (MIT).
+- [NAudio](https://github.com/naudio/NAudio) `2.2.1` (MIT), [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (MIT) e [Piper TTS](https://github.com/rhasspy/piper) (MIT).
 - Bandeiras [flag-icons](https://github.com/lipis/flag-icons) (MIT) e ícones automotivos [Simple Icons](https://simpleicons.org/) (CC0).
 
-**Projeto independente.** Não é um produto oficial do Le Mans Ultimate nem possui vínculo com Studio 397 ou Motorsport Games. Nomes e marcas pertencem aos seus respectivos titulares.
+**Projeto independente.** Não é um produto oficial do Le Mans Ultimate nem possui vínculo com Studio 397 ou Motorsport Games.

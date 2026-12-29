@@ -169,14 +169,16 @@ namespace Arthur.LmuOverlay
             }
             dt = Format.Clamp(dt, 0.001, 0.12);
             lastSampleTime = now;
-            // Track actual green-flag racing onset (f.Phase == 5, or 0 in synthetic frames) so grid/formation laps never fire false accidents
+            // Track active racing phases (5 = Green, 6 = Full Course Yellow / Safety Car, 0 = synthetic test frame)
+            // so grid/formation/checkered phases suppress false accidents, while FCY still announces FCY & damage/track limits!
             bool isGreenPhase = f.Phase == 0 || f.Phase == 5;
-            if (isGreenPhase && !wasGreenRacePhase)
+            bool isActiveTrackPhase = isGreenPhase || f.Phase == 6;
+            if (isActiveTrackPhase && !wasGreenRacePhase)
             {
                 wasGreenRacePhase = true;
                 greenFlagSince = now;
             }
-            else if (!isGreenPhase)
+            else if (!isActiveTrackPhase)
             {
                 wasGreenRacePhase = false;
                 greenFlagSince = double.NaN;
@@ -198,8 +200,13 @@ namespace Arthur.LmuOverlay
                 return;
             }
 
+            // In Le Mans Ultimate, Qualifying (Session 5..8) is private — you drive alone on track
+            // while other cars in SharedMemory are ghosts / non-colliding. Never announce cars alongside,
+            // blue flags, or car-to-car accidents during Qualifying (keep Track Limits & Damage active!).
+            bool isPrivateQualy = f.Session >= 5 && f.Session <= 8;
+
             // Record peak moving speed per car so "Acidente atrás" only triggers on cars that were actually racing
-            if (f.Drivers != null)
+            if (!isPrivateQualy && f.Drivers != null)
             {
                 for (int i = 0; i < f.Drivers.Count; i++)
                 {
@@ -211,20 +218,22 @@ namespace Arthur.LmuOverlay
                 }
             }
 
-            // 1. LATERAL 3D SPOTTER (Highest priority — 0 ms pre-warmed RAM clips)
-            if (opts.LateralSpotter && player != null)
+            // 1. LATERAL 3D SPOTTER (Highest priority — 0 ms pre-warmed RAM clips; silenced in private Qualy!)
+            if (!isPrivateQualy && opts.LateralSpotter && player != null)
             {
                 EvaluateLateralSpotter(f, player, opts, now, dt, lapNum);
             }
             else
             {
                 announcedSide = SpotterSide.Clear;
+                rawCandidateSide = SpotterSide.Clear;
+                rawCandidateDuration = 0;
                 hadLeftPrevTick = hadRightPrevTick = false;
             }
             state.Side = announcedSide;
 
-            // 2. TRACK LIMITS & CRITICAL DAMAGE (suppressed on formation/grid/post-checkered phases)
-            if (opts.TrackLimitsAndDamage && isGreenPhase)
+            // 2. TRACK LIMITS & CRITICAL DAMAGE (active under green & FCY; suppressed on formation/grid/post-checkered phases)
+            if (opts.TrackLimitsAndDamage && isActiveTrackPhase)
             {
                 EvaluateTrackLimitsAndDamage(f, opts, now, lapNum);
             }
@@ -238,16 +247,20 @@ namespace Arthur.LmuOverlay
                 lastDetachedParts = f.DetachedParts;
             }
 
-            // 3. ACCIDENTS AHEAD / BEHIND & SECTOR YELLOW FLAGS
-            if (opts.AccidentsAndFlags && player != null && isGreenPhase)
+            // 3. ACCIDENTS AHEAD / BEHIND, FCY & SECTOR YELLOW FLAGS (silenced in private Qualy)
+            if (!isPrivateQualy && opts.AccidentsAndFlags && player != null && isActiveTrackPhase)
             {
                 state.YellowActive = EvaluateAccidentsAndFlags(f, player, opts, now, lapNum);
             }
 
-            // 4. MULTICLASS BLUE FLAG ("Mantenha sua linha")
-            if (opts.BlueFlagMulticlass && player != null && isGreenPhase)
+            // 4. MULTICLASS BLUE FLAG ("Mantenha sua linha"; silenced in private Qualy and under FCY)
+            if (!isPrivateQualy && opts.BlueFlagMulticlass && player != null && isGreenPhase)
             {
                 state.BlueFlagActive = EvaluateBlueFlag(f, player, opts, now, dt, lapNum);
+            }
+            else
+            {
+                blueApproachAccumSec = 0;
             }
 
             PopulateState(state);
@@ -516,8 +529,8 @@ namespace Arthur.LmuOverlay
 
         bool EvaluateAccidentsAndFlags(Frame f, Driver player, SpotterRuntimeOptions opts, double now, int lapNum)
         {
-            // 1. Full Course Yellow & per-sector yellow flags (rF2/LMU: mSectorFlag == 1 means active yellow)
-            bool fcyNow = f.YellowFlagState >= 1 && f.YellowFlagState <= 5;
+            // 1. Full Course Yellow & per-sector yellow flags (rF2/LMU: mGamePhase == 6 or mYellowFlagState 1..5; mSectorFlag == 1 means active yellow)
+            bool fcyNow = f.Phase == 6 || (f.YellowFlagState >= 1 && f.YellowFlagState <= 5);
             bool[] secNow = { f.SectorFlag1 == 1, f.SectorFlag2 == 1, f.SectorFlag3 == 1 };
             bool anyYellow = fcyNow || secNow[0] || secNow[1] || secNow[2];
 

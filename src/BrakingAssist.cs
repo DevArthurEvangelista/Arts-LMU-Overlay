@@ -50,6 +50,7 @@ namespace Arthur.LmuOverlay
         public BrakingStage Stage = BrakingStage.Idle;
         public int CountdownStep;          // 0=Idle, 1=Green (~1.5s), 2=Yellow (~1.0s), 3=Orange (~0.5s), 4=Red Braking/Trail
         public double TargetBrakePressure; // 0..1 live reference brake pressure for BPA circle radius & continuous audio
+        public double PeakBrakePressure;   // 0..1 peak brake pressure expected for the upcoming corner (shown during countdown)
         public double PlayerBrakePressure; // 0..1 live player brake pressure (optional comparison ring)
         public double ZoneProgress;        // 0..1 progress from brake point (0) through trail-braking release to apex (1)
         public double BrakePointMeters = double.NaN;
@@ -625,6 +626,10 @@ namespace Arthur.LmuOverlay
                     sound.Play(stage, opts.AudioMode, opts.VolumePercent);
             }
 
+            double peakBrake = selected.SourceZone != null && Format.Finite(selected.SourceZone.PeakBrake) && selected.SourceZone.PeakBrake > 0.15
+                ? Format.Clamp(selected.SourceZone.PeakBrake, 0.20, 1.0)
+                : (selected.Severity == BrakeSeverity.Heavy ? 0.94 : selected.Severity == BrakeSeverity.Medium ? 0.72 : 0.48);
+
             f.Braking = new BrakingState
             {
                 Evaluated = true,
@@ -643,6 +648,7 @@ namespace Arthur.LmuOverlay
                 Stage = stage,
                 CountdownStep = countdownStep,
                 TargetBrakePressure = targetBrake,
+                PeakBrakePressure = peakBrake,
                 PlayerBrakePressure = Format.Finite(f.Brake) ? Format.Clamp(f.Brake, 0.0, 1.0) : 0.0,
                 ZoneProgress = zoneProgress,
                 BrakePointMeters = selected.BrakeMeters,

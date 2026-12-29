@@ -18,7 +18,10 @@
 - **Regras de segurança de dados e Git:**
   - Sempre preservar configurações, layouts, posições e bases já salvas do usuário (`%LOCALAPPDATA%\ArthurLMUOverlay\`).
   - **Nunca commitar** no Git a menos que o usuário peça explicitamente.
-  - **Nunca versionar** `bin/`, `obj/`, `Whisper/` (modelos `.bin` > 100 MB), instaladores `.exe`, diagnósticos ou voltas gravadas do usuário.
+  - **Nunca versionar** `bin/`, `obj/`, `Whisper/` (modelos `.bin` > 100 MB), `BaseFrenagem/` (tempos pessoais), instaladores `.exe`/`.msi`, diagnósticos ou voltas gravadas do usuário.
+  - **Empacotamento oficial:** instalador nativo Windows Installer per-user via WiX v5 (`installer/ArtsLmuOverlay.wxs` -> `Instalar-Arts-LMU-Overlay-0.14.0.msi`, ~14 MB, contendo `LMUOverlay.exe`, todas as DLLs `NAudio*.dll` + `Microsoft.Win32.Registry.dll` + `System.Security.*.dll`, `SectorRuntime-1.0.0.zip`, `Whisper\whisper-cli.exe` + DLLs sem `.bin`).
+  - **Spotter no Qualy e FCY:** em sessões de Qualificação (`Session 5..8`), silencia avisos laterais, bandeira azul e acidentes (carros-fantasma do LMU), mantendo Track Limits e Danos; Full Course Yellow (`Phase == 6`) mantém avisos de FCY e danos ativos.
+  - **Assistente de Frenagem (`BrakingDesign.cs`):** exibe porcentagem (`XX%`) centralizada dentro do círculo (pico esperado no `Prepare`, pressão-alvo viva no `BrakeNow`, e `"REC"` discreto enquanto aguarda a 1ª volta limpa).
   - **Nunca confundir** testes automatizados com validação real dentro do LMU com hardware físico.
 
 ---

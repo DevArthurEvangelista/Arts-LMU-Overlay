@@ -13,7 +13,7 @@ partial class Checks
         using (var dictation = new VoiceDictation { ExecutablePath = "ausente-whisper.exe", ModelPath = "ausente-model.bin" })
         {
             dictation.Error += m => dictError = m;
-            Assert(!dictation.Start() && dictError != null && dictError.Contains("whisper-cli.exe"), "missing Whisper binary or model fails safely before opening microphone");
+            Assert(!dictation.Start() && dictError != null && dictError.Contains("Baixar pacote"), "missing Whisper binary or model fails safely before opening microphone");
         }
 
         var visibility = new OverlayVisibility();

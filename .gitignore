@@ -3,13 +3,19 @@
 [Oo]bj/
 .vs/
 *.exe
+*.msi
+*.wixpdb
 *.pdb
 *.user
 *.suo
 __pycache__/
 *.pyc
 NAudio*.dll
+Microsoft.Win32.Registry.dll
+System.Security.AccessControl.dll
+System.Security.Principal.Windows.dll
 Instalar-Arts-LMU-Overlay-*.exe
+Instalar-Arts-LMU-Overlay-*.msi
 SectorRuntime-1.0.0.zip
 SHA256.txt
 
@@ -35,5 +41,6 @@ SectorRuntime/
 Aprendizado/
 ReferenciasDelta/
 ReferenciasVoltas/
+BaseFrenagem/
 Piper/
 *.onnx

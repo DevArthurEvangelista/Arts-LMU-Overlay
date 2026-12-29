@@ -79,6 +79,7 @@ namespace Arthur.LmuOverlay
                 g.DrawEllipse(ringPen, -outerR, -outerR, outerR * 2f, outerR * 2f);
             }
 
+            double activeBrakeTarget = 0.0;
             if (stage == BrakingStage.Prepare)
             {
                 Color dotColor;
@@ -109,6 +110,7 @@ namespace Arthur.LmuOverlay
                 double target = Format.Finite(b.TargetBrakePressure) && b.TargetBrakePressure > 0.0
                     ? Format.Clamp(b.TargetBrakePressure, 0.0, 1.0)
                     : (b.CountdownStep == 0 && b.ZoneProgress <= 0.01 ? 0.92 : 0.0);
+                activeBrakeTarget = target;
                 // Smooth visually balanced radius scaling so 100% fills the ring and 10% trail brake stays a crisp small dot
                 if (target >= 0.03)
                 {
@@ -138,9 +140,35 @@ namespace Arthur.LmuOverlay
 
             g.Restore(state);
 
-            if (unlocked && stage == BrakingStage.Idle)
+            // Crisp centered brake pressure percentage inside the BPA circle:
+            // - During Prepare (Green/Yellow/Orange): shows expected peak brake % in high-contrast dark ink
+            // - During BrakeNow (Red): tracks live shrinking trail-braking target % in crisp white with dark shadow
+            // - While waiting for first clean lap (!HasReference): shows subtle "REC" indicator inside the dashed ring
+            if (stage == BrakingStage.BrakeNow && activeBrakeTarget >= 0.03)
             {
-                FlashMonoText(g, "BPA", 8, 8, w - 16, h - 16, 18f, Theme.Accent, StringAlignment.Center, true);
+                int pct = Math.Max(1, Math.Min(100, (int)Math.Round(activeBrakeTarget * 100.0)));
+                float fSize = pct >= 100 ? 19f : 22f;
+                FlashMonoText(g, pct + "%", 6, 6, w - 12, h - 12, fSize, Color.White, StringAlignment.Center, true);
+            }
+            else if (stage == BrakingStage.Prepare)
+            {
+                double previewPeak = Format.Finite(b.PeakBrakePressure) && b.PeakBrakePressure >= 0.05
+                    ? Format.Clamp(b.PeakBrakePressure, 0.05, 1.0)
+                    : 0.0;
+                if (previewPeak >= 0.05)
+                {
+                    int pct = Math.Max(1, Math.Min(100, (int)Math.Round(previewPeak * 100.0)));
+                    float fSize = pct >= 100 ? 18f : 20f;
+                    FlashMonoText(g, pct + "%", 6, 6, w - 12, h - 12, fSize, Color.FromArgb(245, 14, 16, 22), StringAlignment.Center, false);
+                }
+            }
+            else if (waitingRef)
+            {
+                FlashMonoText(g, "REC", 8, 8, w - 16, h - 16, 15f, Color.FromArgb(165, 220, 226, 235), StringAlignment.Center, true);
+            }
+            else if (unlocked && stage == BrakingStage.Idle)
+            {
+                FlashMonoText(g, "FREIO", 6, 6, w - 12, h - 12, 16f, Theme.Accent, StringAlignment.Center, true);
             }
         }
     }

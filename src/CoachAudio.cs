@@ -5,6 +5,7 @@ using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Net;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -39,10 +40,18 @@ namespace Arthur.LmuOverlay
 
         public static readonly string[] DisplayNames =
         {
-            "Faber (pt-BR) — Clara e firme (Recomendada)",
-            "Cadu (pt-BR) — Grave",
-            "Jeff (pt-BR) — Natural e solta"
+            "Faber — Clara e firme (Recomendada)",
+            "Cadu — Grave",
+            "Jeff — Natural e solta"
         };
+
+        public static string FriendlyName(string voiceId)
+        {
+            string norm = NormalizeId(voiceId);
+            if (string.Equals(norm, VoiceCadu, StringComparison.OrdinalIgnoreCase)) return "Cadu";
+            if (string.Equals(norm, VoiceJeff, StringComparison.OrdinalIgnoreCase)) return "Jeff";
+            return "Faber";
+        }
 
         public static string NormalizeId(string voiceId)
         {
@@ -741,41 +750,48 @@ namespace Arthur.LmuOverlay
 
                     if (!File.Exists(Path.Combine(dir, "piper.exe")))
                     {
-                        if (onProgress != null) onProgress("Baixando motor Piper TTS (~22 MB)...");
-                        DownloadFile(PiperReleaseZipUrl, tmpZip);
+                        if (onProgress != null) onProgress("Baixando motor de voz (~22 MB)...");
+                        DownloadFile(PiperReleaseZipUrl, tmpZip, (pct, mb) =>
+                        {
+                            if (onProgress != null) onProgress("Baixando motor de voz: " + pct + "% (" + mb + " MB)...");
+                        });
 
-                        if (onProgress != null) onProgress("Extraindo Piper TTS...");
+                        if (onProgress != null) onProgress("Extraindo motor de voz...");
                         ExtractPiperZip(tmpZip, dir);
                         TryDelete(tmpZip);
                     }
 
                     string finalJson = Path.Combine(dir, normVoice + ".onnx.json");
                     string finalOnnx = Path.Combine(dir, normVoice + ".onnx");
+                    string friendly = PiperVoiceCatalog.FriendlyName(normVoice);
 
-                    if (onProgress != null) onProgress("Baixando configuração de " + normVoice + "...");
-                    DownloadFile(PiperVoiceCatalog.JsonUrl(normVoice), tmpJson);
+                    if (onProgress != null) onProgress("Baixando configuração da voz " + friendly + "...");
+                    DownloadFile(PiperVoiceCatalog.JsonUrl(normVoice), tmpJson, null);
                     ReplaceFileAtomic(tmpJson, finalJson);
                     lock (ConfigPatchLock) PatchedConfigs.Remove(finalJson);
                     EnsurePtBrPhonemeMapFix(finalJson);
 
-                    if (onProgress != null) onProgress("Baixando voz neural " + normVoice + " (~63 MB)...");
-                    DownloadFile(PiperVoiceCatalog.OnnxUrl(normVoice), tmpOnnx);
+                    if (onProgress != null) onProgress("Baixando voz " + friendly + " (~63 MB)...");
+                    DownloadFile(PiperVoiceCatalog.OnnxUrl(normVoice), tmpOnnx, (pct, mb) =>
+                    {
+                        if (onProgress != null) onProgress("Baixando voz " + friendly + ": " + pct + "% (" + mb + " MB)...");
+                    });
                     ReplaceFileAtomic(tmpOnnx, finalOnnx);
 
                     ClearRamCache();
                     SelectedVoiceId = normVoice;
                     if (!IsInstalled)
-                        throw new InvalidOperationException("Arquivos do Piper não foram encontrados após a extração.");
+                        throw new InvalidOperationException("Arquivos da voz não foram encontrados após a extração.");
 
                     PrewarmSpotterBankAsync();
-                    if (onCompleted != null) onCompleted(true, "Voz neural Piper (" + InstalledVoiceName + ") pronta para uso!");
+                    if (onCompleted != null) onCompleted(true, "Voz " + PiperVoiceCatalog.FriendlyName(InstalledVoiceName) + " instalada e pronta para uso offline!");
                 }
                 catch (Exception ex)
                 {
                     TryDelete(tmpZip);
                     TryDelete(tmpJson);
                     TryDelete(tmpOnnx);
-                    if (onCompleted != null) onCompleted(false, "Falha ao baixar Piper: " + ex.Message);
+                    if (onCompleted != null) onCompleted(false, "Falha ao baixar voz: " + ex.Message);
                 }
                 finally
                 {
@@ -785,13 +801,36 @@ namespace Arthur.LmuOverlay
             return true;
         }
 
-        static void DownloadFile(string url, string destination)
+        static void DownloadFile(string url, string destination, Action<int, long> onProgress)
         {
             TryDelete(destination);
             using (var wc = new WebClient())
+            using (var done = new ManualResetEventSlim(false))
             {
+                Exception error = null;
+                int lastPct = -1;
+                long lastReportTicks = 0;
                 wc.Headers.Add("User-Agent", "Arts-LMU-Overlay");
-                wc.DownloadFile(url, destination);
+                wc.DownloadProgressChanged += delegate(object s, DownloadProgressChangedEventArgs e)
+                {
+                    if (onProgress == null) return;
+                    int pct = e.ProgressPercentage;
+                    long nowTicks = Stopwatch.GetTimestamp();
+                    if (pct == lastPct || (pct < 100 && (nowTicks - lastReportTicks) < Stopwatch.Frequency / 4))
+                        return;
+                    lastPct = pct;
+                    lastReportTicks = nowTicks;
+                    onProgress(pct, e.BytesReceived / (1024 * 1024));
+                };
+                wc.DownloadFileCompleted += delegate(object s, System.ComponentModel.AsyncCompletedEventArgs e)
+                {
+                    if (e.Error != null) error = e.Error;
+                    else if (e.Cancelled) error = new OperationCanceledException("Download cancelado.");
+                    done.Set();
+                };
+                wc.DownloadFileAsync(new Uri(url), destination);
+                done.Wait();
+                if (error != null) throw error;
             }
         }
 
@@ -939,10 +978,10 @@ namespace Arthur.LmuOverlay
         {
             get
             {
-                if (PiperVoiceEngine.IsInstalling) return "Baixando Piper neural pt-BR...";
+                if (PiperVoiceEngine.IsInstalling) return "Baixando voz em português...";
                 if (PiperVoiceEngine.IsInstalled)
-                    return "Voz neural Piper ativa (" + PiperVoiceEngine.InstalledVoiceName + " • cache RAM: " + PiperVoiceEngine.RamCacheCount + "/20 • Spotter 0 ms: " + PiperVoiceEngine.SpotterBankCount + "/" + PiperVoiceEngine.FixedSpotterPhrases.Length + ")";
-                return "Voz neural Piper não instalada (usando voz padrão do Windows)";
+                    return "Voz pronta (offline): " + PiperVoiceCatalog.FriendlyName(PiperVoiceEngine.InstalledVoiceName);
+                return "Usando voz básica do Windows — clique em Baixar voz para qualidade natural.";
             }
         }
 
@@ -1144,6 +1183,9 @@ namespace Arthur.LmuOverlay
             });
         }
 
+        [DllImport("winmm.dll")]
+        static extern int waveOutGetNumDevs();
+
         bool EnsureMixerLocked()
         {
             if (disposed) return false;
@@ -1158,7 +1200,7 @@ namespace Arthur.LmuOverlay
             }
             try
             {
-                if (WaveOut.DeviceCount <= 0) return false;
+                if (waveOutGetNumDevs() <= 0) return false;
                 mixer = new MixingSampleProvider(OutputFormat) { ReadFully = true };
                 var dev = new WaveOutEvent { DesiredLatency = 55, NumberOfBuffers = 2 };
                 dev.PlaybackStopped += delegate

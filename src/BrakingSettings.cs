@@ -89,21 +89,19 @@ namespace Arthur.LmuOverlay
         static string FormatProfileSummary(BrakingProfile p)
         {
             if (p == null) return "Aguardando 1ª volta limpa";
-            return p.Source + " • " + (p.Zones != null ? p.Zones.Length : 0) + " pts";
+            return p.Source + " • " + (p.Zones != null ? p.Zones.Length : 0) + " curvas";
         }
 
         void UpdateBrakingStatusText()
         {
             if (brakingLiveStatus == null) return;
             int savedCount = BrakingDatabase.StoredProfileCount;
-            bool hasBak = File.Exists(BrakingDatabase.BackupFilePath);
-            string bakTag = hasBak ? " • backup .bak ativo" : "";
             string warn = BrakingDatabase.LastStoreWarning;
             string dbLine = !string.IsNullOrEmpty(warn)
                 ? warn
                 : (savedCount > 0
-                    ? "Base definitiva: " + savedCount + " perfil(is) salvos" + bakTag + " (auto-save por circuito, layout e classe)"
-                    : "Base vazia — ao completar 1 volta limpa na pista o BPA salva automaticamente.");
+                    ? savedCount + " pista(s)/classe(s) salvas automaticamente (separadas por layout e clima)."
+                    : "Sem referência ainda — complete 1 volta limpa na pista e o assistente grava sozinho.");
 
             string trackName;
             double trackLen;
@@ -143,9 +141,9 @@ namespace Arthur.LmuOverlay
         {
             PageHeading(
                 page,
-                "04 · ASSISTENTE DE FRENAGEM (BPA)",
-                "BPA · Ponto de Frenagem e Trail Braking",
-                "Círculo limpo sob o retrovisor + 3 bipes + tom contínuo de alívio com base integrada e salvamento automático por circuito, layout, classe e clima.");
+                "04 · ASSISTENTE DE FRENAGEM",
+                "Assistente de Frenagem",
+                "Círculo no retrovisor com % ideal de freio, 3 bipes e som de alívio até o ápice — grava sozinho a cada pista.");
 
             // Single clean minimal card (Enable synced with Cockpit + Active Reference + Volume + Offset + Actions + Live Status)
             var mainCard = new SettingsCard { Height = 336, AccentTop = true, Margin = new Padding(0, 0, 0, 14) };
@@ -156,7 +154,7 @@ namespace Arthur.LmuOverlay
             foreach (int h in new[] { 38, 38, 38, 38, 46, 92 }) grid.RowStyles.Add(new RowStyle(SizeType.Absolute, h));
             mainCard.Controls.Add(grid);
 
-            pageBrakingToggle = Check("Ativar Assistente de Frenagem (BPA) na pista", settings.BrakingWidget.Visible, v =>
+            pageBrakingToggle = Check("Ativar Assistente de Frenagem na pista", settings.BrakingWidget.Visible, v =>
             {
                 settings.BrakingWidget.Visible = v;
                 if (!v) brakingAudio.CancelPreview();
@@ -180,24 +178,24 @@ namespace Arthur.LmuOverlay
                 Changed();
                 UpdateBrakingStatusText();
             };
-            AddDeltaRow(grid, 1, "Referência ativa na pista", slotSelect);
+            AddDeltaRow(grid, 1, "Referência na pista", slotSelect);
 
             var volNum = Number(settings.BrakingVolume, 10, 100, 5, v =>
             {
                 settings.BrakingVolume = v;
                 Changed();
-            }, "Volume dos bipes BPA em porcentagem");
-            AddDeltaRow(grid, 2, "Volume dos bipes BPA (%)", volNum);
+            }, "Volume dos bipes em porcentagem");
+            AddDeltaRow(grid, 2, "Volume dos bipes (%)", volNum);
 
             var offsetNum = Number(settings.BrakingOffsetMeters, -50, 50, 2, v =>
             {
                 settings.BrakingOffsetMeters = v;
                 Changed();
             }, "Ajuste fino do ponto de frenagem em metros");
-            AddDeltaRow(grid, 3, "Ajuste fino (± metros • negativo = freia antes)", offsetNum);
+            AddDeltaRow(grid, 3, "Ajuste do ponto (m) • negativo = avisa antes", offsetNum);
 
             var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, BackColor = Theme.Surface, Padding = new Padding(0, 6, 0, 0) };
-            actions.Controls.Add(Button("Testar som BPA", () =>
+            actions.Controls.Add(Button("Testar som", () =>
             {
                 brakingAudio.PreviewSequence(BrakingAudioMode.BpaFull, settings.BrakingVolume);
             }, PitButtonKind.Primary));

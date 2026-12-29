@@ -103,10 +103,10 @@ namespace Arthur.LmuOverlay
             heading.Margin = new Padding(0, 0, 0, 2);
             page.Controls.Add(heading);
 
-            var note = Label(description, 26);
+            var note = Label(description, 36);
             note.ForeColor = Theme.Muted;
-            note.Font = new Font(Theme.BodyFont, 9.5f);
-            note.Margin = new Padding(0, 0, 0, 14);
+            note.Font = new Font(Theme.BodyFont, 9.3f);
+            note.Margin = new Padding(0, 0, 0, 12);
             page.Controls.Add(note);
         }
 
@@ -195,7 +195,7 @@ namespace Arthur.LmuOverlay
             cockpitTips.SetToolTip(gear, index == 6
                 ? "Ajustar opacidade, tamanho da fonte e referência do Delta"
                 : index == 7
-                    ? "Ajustar opacidade do círculo BPA"
+                    ? "Ajustar opacidade do círculo de frenagem"
                     : "Ajustar opacidade e tamanho da fonte");
 
             topRight.Controls.Add(toggle);
@@ -281,7 +281,7 @@ namespace Arthur.LmuOverlay
             shell.Controls.Add(host, 1, 1);
 
             var pages = new[] { new SettingsPage(), new SettingsPage(), new SettingsPage(), new SettingsPage(), new SettingsPage(), new SettingsPage(), new SettingsPage() };
-            string[] titles = { "Cockpit", "Volante e Pedais", "Chat por Voz", "Frenagem", "Coach IA", "Treino Offline", "Sistema" };
+            string[] titles = { "Cockpit", "Volante", "Chat por Voz", "Frenagem", "Coach & Spotter", "Treino Offline", "Sistema" };
             string[] badges = { "01", "02", "03", "04", "05", "06", "07" };
             var navigation = new PitNavButton[pages.Length];
 
@@ -380,7 +380,7 @@ namespace Arthur.LmuOverlay
 
         void BuildPanelPage(SettingsPage page)
         {
-            PageHeading(page, "01 · OVERLAY NA PISTA", "Seu Cockpit", "Ligue os painéis desejados, arraste para posicionar/redimensionar e clique em ⚙ para opacidade e fonte.");
+            PageHeading(page, "01 · OVERLAY NA PISTA", "Seu Cockpit", "Ative os painéis que quiser ver na pista e clique em ⚙ para ajustar opacidade e fonte.");
 
             // Top Action + Global Appearance Bar (Posicionar, Monitor, Opacidade compartilhada, Fonte global)
             var actionCard = new SettingsCard { Height = 172, AccentLeft = true, Margin = new Padding(0, 0, 0, 14) };
@@ -416,12 +416,13 @@ namespace Arthur.LmuOverlay
             actionFlow.Controls.Add(Button("Restaurar posições", () => ResetPositions(true), PitButtonKind.Secondary));
             actionGrid.Controls.Add(actionFlow, 0, 0);
 
-            var followChk = Check("Acompanhar o monitor do LMU automaticamente (troca de tela sem reajustar)", settings.FollowGameMonitor, value =>
+            var followChk = Check("Seguir o monitor do LMU automaticamente", settings.FollowGameMonitor, value =>
             {
                 settings.FollowGameMonitor = value;
                 lastGameViewport = Rectangle.Empty;
                 Changed();
             });
+            cockpitTips.SetToolTip(followChk, "Ao trocar o LMU de monitor, os painéis acompanham automaticamente sem precisar reajustar.");
             followChk.Dock = DockStyle.Fill;
             actionGrid.Controls.Add(followChk, 0, 1);
 
@@ -460,19 +461,24 @@ namespace Arthur.LmuOverlay
             globalRow.Controls.Add(globalFontSelect, 2, 0);
             actionGrid.Controls.Add(globalRow, 0, 2);
 
-            var hint = Label("Arraste os cards e redimensione pelas bordas. Esc trava de volta. Clique em ⚙ em cada card para opacidade e tamanho de fonte.", 24);
-            hint.ForeColor = Theme.Muted;
-            hint.Font = new Font(Theme.BodyFont, 8.6f);
+            var hint = Label("Use o LMU em Janela sem Bordas  •  " + KeyCapture.Display(settings.HotkeyKey, settings.HotkeyModifiers) + " oculta na pista  •  Ctrl+Alt+L posiciona  •  Esc trava", 24);
+            hint.ForeColor = Theme.Accent;
+            hint.Font = new Font(Theme.BodyFont, 8.6f, FontStyle.Bold);
             hint.Dock = DockStyle.Fill;
             actionGrid.Controls.Add(hint, 0, 3);
 
             page.Controls.Add(SectionLabel("PAINÉIS PRINCIPAIS", 2));
             TilePair(page,
-                PanelTile(0, "Pedais e Motor", "Gráfico 10 s + ABS • barras • volante/RPM • marcha e limitador"),
+                PanelTile(0, "Pedais e Motor", "Gráfico de pedais, ABS, volante, RPM e marcha"),
                 PanelTile(1, "Classificação", "Sua classe + Top 3 das outras • clima, logos, pneus e delta"),
                 96);
 
-            // Modular Pedals & Engine Builder Card (hides module rows completely when not split!)
+            TilePair(page,
+                PanelTile(6, "Delta Central", "Diferença de tempo ao vivo • clique em ⚙ para mudar a referência"),
+                PanelTile(7, "Assistente de Frenagem", "Círculo com % ideal de freio + 3 bipes antes da curva"),
+                96);
+
+            // Modular Pedals & Engine Builder Card (neatly placed below the 2x2 grid so visual rhythm stays clean)
             var modCard = new SettingsCard { Height = settings.PedalsSplitModules ? 186 : 88, AccentLeft = true, Margin = new Padding(0, 0, 0, 12) };
             page.Controls.Add(modCard);
             var modGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 5, BackColor = Theme.Surface, Margin = new Padding(0) };
@@ -515,7 +521,7 @@ namespace Arthur.LmuOverlay
                 page.PerformLayout();
             };
 
-            var splitChk = Check("Separar em 3 painéis independentes (posicionar cada bloco livremente)", settings.PedalsSplitModules, value =>
+            var splitChk = Check("Separar Pedais e Motor em 3 painéis independentes", settings.PedalsSplitModules, value =>
             {
                 settings.PedalsSplitModules = value;
                 updateSplitRows();
@@ -568,7 +574,7 @@ namespace Arthur.LmuOverlay
             gearChk.Dock = DockStyle.Fill;
             modGrid.Controls.Add(gearChk, 1, 3);
 
-            modNote = Label("Use 'Posicionar painéis na pista' para arrastar e redimensionar cada um dos 3 blocos livremente.", 26);
+            modNote = Label("Use 'Posicionar painéis na pista' para arrastar e redimensionar cada bloco livremente.", 26);
             modNote.ForeColor = Theme.Muted;
             modNote.Font = new Font(Theme.BodyFont, 8.5f);
             modNote.Visible = settings.PedalsSplitModules;
@@ -576,26 +582,21 @@ namespace Arthur.LmuOverlay
             modGrid.Controls.Add(modNote, 0, 4);
             modGrid.SetColumnSpan(modNote, 2);
 
-            TilePair(page,
-                PanelTile(6, "Delta Central", "Espelho 1:1 do LMU • clique em ⚙ para escolher a referência"),
-                PanelTile(7, "Assistente de Frenagem (BPA)", "Círculo no retrovisor + 3 bipes + trail braking sem voz"),
-                96);
-
             page.Controls.Add(SectionLabel("PAINÉIS AUXILIARES", 4));
             TilePair(page,
                 PanelTile(2, "Lap Timer", "Volta atual, última, melhor tempo e previsão"),
-                PanelTile(3, "Pneus e Danos", "Composto, cores térmicas LMU, desgaste/volta e estratégia"),
+                PanelTile(3, "Pneus e Danos", "Composto, temperatura, desgaste por volta e danos do carro"),
                 96);
 
             TilePair(page,
                 PanelTile(4, "Combustível · VE", "Tanque, Energia Virtual (VE), pit stops e autonomia"),
-                PanelTile(5, "Mapa da Pista", "Traçado ao vivo com orientação real e classes por cor"),
+                PanelTile(5, "Mapa da Pista", "Traçado ao vivo com posição dos carros por classe"),
                 96);
         }
 
         void BuildDrivingPage(SettingsPage page)
         {
-            PageHeading(page, "02 · HARDWARE E MOTOR", "Volante e Pedais", "Personalize o visual do volante na tela e calibre seu equipamento físico.");
+            PageHeading(page, "02 · VOLANTE", "Volante na Tela", "Escolha o visual do volante no overlay e calibre a rotação real do seu equipamento.");
 
             // Hero Wheel Style Card
             var styleCard = new SettingsCard { Height = 162, AccentTop = true, Margin = new Padding(0, 0, 0, 14) };
@@ -619,7 +620,7 @@ namespace Arthur.LmuOverlay
             styleSelect.Margin = new Padding(0, 4, 16, 0);
             styleGrid.Controls.Add(styleSelect, 0, 1);
 
-            var styleNote = Label("8 modelos 100% vetoriais. Gire seu volante físico para testar a resposta ao vivo na prévia ao lado.", 48);
+            var styleNote = Label("8 modelos para escolher. Gire seu volante físico para testar a resposta ao vivo na prévia ao lado.", 48);
             styleNote.ForeColor = Theme.Muted;
             styleNote.Font = new Font(Theme.BodyFont, 8.8f);
             styleNote.Dock = DockStyle.Fill;
@@ -653,12 +654,12 @@ namespace Arthur.LmuOverlay
             wheelGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             wheelBox.Controls.Add(wheelGrid);
 
-            var wheelHeading = Label("Leitura direta do volante físico (1:1)", 26);
+            var wheelHeading = Label("Sincronizar com seu volante físico (1:1)", 26);
             wheelHeading.Font = new Font(Theme.BodyFont, 11f, FontStyle.Bold);
             wheelHeading.Dock = DockStyle.Fill;
             wheelGrid.Controls.Add(wheelHeading, 0, 0);
 
-            physicalWheelCheck = Check("Acompanhar meu volante físico via DirectInput", settings.UsePhysicalWheel, value => { settings.UsePhysicalWheel = value; Changed(); });
+            physicalWheelCheck = Check("Usar rotação real do meu volante (recomendado)", settings.UsePhysicalWheel, value => { settings.UsePhysicalWheel = value; Changed(); });
             physicalWheelCheck.Dock = DockStyle.Fill;
             wheelGrid.Controls.Add(physicalWheelCheck, 0, 1);
 
@@ -720,14 +721,14 @@ namespace Arthur.LmuOverlay
             foreach (int h in new[] { 24, 24, 24, 24 }) fixedGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, h));
             fixedCard.Controls.Add(fixedGrid);
 
-            var fixedTitle = Label("ATALHOS GLOBAIS FIXOS", 22);
+            var fixedTitle = Label("OUTROS ATALHOS", 22);
             fixedTitle.Font = new Font(Theme.DataFont, 8.5f, FontStyle.Bold);
             fixedTitle.ForeColor = Theme.Accent;
             fixedGrid.Controls.Add(fixedTitle, 0, 0);
             fixedGrid.SetColumnSpan(fixedTitle, 2);
 
             AddHotkeyHintRow(fixedGrid, 1, "Ctrl + Alt + O", "Abrir esta janela de configuração");
-            AddHotkeyHintRow(fixedGrid, 2, "Ctrl + Alt + L", "Ativar / travar posicionamento dos cards");
+            AddHotkeyHintRow(fixedGrid, 2, "Ctrl + Alt + L", "Posicionar / travar painéis na pista");
             AddHotkeyHintRow(fixedGrid, 3, "Esc", "Concluir posicionamento");
 
             // Background & Window Mode Card

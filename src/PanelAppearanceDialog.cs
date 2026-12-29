@@ -308,11 +308,12 @@ namespace Arthur.LmuOverlay
 
             saveState.ForeColor = Theme.Muted;
             saveState.Font = UiFonts.Body9;
+            saveState.Text = minOpacity == 0
+                ? "Alterações aplicadas ao vivo na pista (0% = totalmente transparente)."
+                : "Alterações aplicadas ao vivo na pista.";
             AddWide(root, saveState, 24);
 
-            string opTitle = minOpacity == 0
-                ? (sharedOpacityActive ? "Opacidade compartilhada (%)" : "Opacidade do fundo (%) • 0 = transparente")
-                : (sharedOpacityActive ? "Opacidade compartilhada (%)" : "Opacidade do fundo (%)");
+            string opTitle = sharedOpacityActive ? "Opacidade compartilhada (%)" : "Opacidade do fundo (%)";
             opacityInput = SettingsUi.Number(readOpacity(), minOpacity, 100, 5, v =>
             {
                 if (syncing) return;

@@ -158,23 +158,23 @@ namespace Arthur.LmuOverlay
             bool englishOnly = VoiceMode.IsEnglishOnlyModel(path);
             if (!exists)
             {
-                voiceModelBadge.Text = "Modelo Whisper não encontrado — clique ao lado para baixar ggml-small.bin (PT/EN/Tradução).";
+                voiceModelBadge.Text = "Pacote de voz PT/EN não instalado (~488 MB, baixado só 1 vez).";
                 voiceModelBadge.ForeColor = Theme.Fuel;
             }
             else if (englishOnly)
             {
-                voiceModelBadge.Text = "Modelo atual (" + Path.GetFileName(path) + ") é somente inglês — baixe ggml-small.bin para usar PT e PT→EN.";
+                voiceModelBadge.Text = "Pacote atual é só em inglês — baixe o pacote PT/EN para falar em português.";
                 voiceModelBadge.ForeColor = Theme.Fuel;
             }
             else
             {
-                voiceModelBadge.Text = "Whisper pronto (envio automático por digitação • PT→PT, EN→EN e PT→EN offline).";
+                voiceModelBadge.Text = "Reconhecimento de voz pronto (funciona offline em PT e EN).";
                 voiceModelBadge.ForeColor = Theme.Throttle;
             }
             if (voiceDownloadModelBtn != null && !voiceModelDownloading)
             {
                 voiceDownloadModelBtn.Visible = !exists || englishOnly;
-                voiceDownloadModelBtn.Text = "Baixar ggml-small.bin";
+                voiceDownloadModelBtn.Text = "Baixar pacote PT/EN";
                 voiceDownloadModelBtn.Enabled = true;
             }
         }
@@ -252,11 +252,9 @@ namespace Arthur.LmuOverlay
         void DownloadMultilingualModel()
         {
             if (voiceModelDownloading) return;
-            string dir = "";
-            if (!string.IsNullOrWhiteSpace(settings.VoiceWhisperExecutable))
-                dir = Path.GetDirectoryName(settings.VoiceWhisperExecutable) ?? "";
-            if (string.IsNullOrWhiteSpace(dir))
-                dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Whisper");
+            // Always download into %LOCALAPPDATA%\ArthurLMUOverlay\Whisper so it works without admin rights
+            // and survives app updates or reinstalls without redownloading 488 MB!
+            string dir = Path.Combine(AppSettings.DirectoryPath, "Whisper");
             string dest = Path.Combine(dir, VoiceMode.MultilingualModelFileName);
             string tmp = dest + ".tmp";
 
@@ -268,7 +266,7 @@ namespace Arthur.LmuOverlay
             }
             if (voiceModelBadge != null)
             {
-                voiceModelBadge.Text = "Baixando ggml-small.bin (~488 MB) do repositório oficial whisper.cpp…";
+                voiceModelBadge.Text = "Baixando pacote de voz PT/EN (~488 MB)…";
                 voiceModelBadge.ForeColor = Theme.Accent;
             }
 
@@ -292,7 +290,7 @@ namespace Arthur.LmuOverlay
                     PostUi(() =>
                     {
                         if (voiceDownloadModelBtn != null) voiceDownloadModelBtn.Text = "Baixando " + pct + "%…";
-                        if (voiceModelBadge != null) voiceModelBadge.Text = "Baixando ggml-small.bin: " + pct + "% (" + mb + " MB)…";
+                        if (voiceModelBadge != null) voiceModelBadge.Text = "Baixando pacote de voz PT/EN: " + pct + "% (" + mb + " MB)…";
                     });
                 };
                 client.DownloadFileCompleted += delegate(object s, System.ComponentModel.AsyncCompletedEventArgs e)
@@ -311,7 +309,7 @@ namespace Arthur.LmuOverlay
                         {
                             try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
                             UpdateVoiceModelBadge();
-                            UpdateVoiceState("Falha ao baixar ggml-small.bin: " + e.Error.Message);
+                            UpdateVoiceState("Falha ao baixar pacote de voz: " + e.Error.Message);
                             return;
                         }
                         try
@@ -321,12 +319,12 @@ namespace Arthur.LmuOverlay
                             settings.VoiceWhisperModel = dest;
                             QueueSave();
                             UpdateVoiceModelBadge();
-                            UpdateVoiceState("Modelo multilíngue ggml-small.bin instalado e pronto!");
+                            UpdateVoiceState("Pacote de voz PT/EN instalado e pronto para uso offline!");
                         }
                         catch (Exception ex)
                         {
                             UpdateVoiceModelBadge();
-                            UpdateVoiceState("Erro ao salvar modelo: " + ex.Message);
+                            UpdateVoiceState("Erro ao salvar pacote de voz: " + ex.Message);
                         }
                     });
                 };
@@ -343,18 +341,18 @@ namespace Arthur.LmuOverlay
 
         void BuildVoiceChatPage(SettingsPage page)
         {
-            PageHeading(page, "03 · RÁDIO POR VOZ", "Chat por Voz no LMU", "Toque rápido no botão principal alterna o modo na pista (PT→EN, PT→PT, EN→EN); segure e fale para enviar ao chat.");
+            PageHeading(page, "03 · RÁDIO POR VOZ", "Chat por Voz no LMU", "Fale no microfone e o texto é digitado no chat do LMU (com tradução PT → EN offline).");
 
             // Card 1: Quick Setup + 3 Modes + Multilingual Model Status
-            var mainCard = new SettingsCard { Height = 338, AccentTop = true, Margin = new Padding(0, 0, 0, 14) };
+            var mainCard = new SettingsCard { Height = 362, AccentTop = true, Margin = new Padding(0, 0, 0, 14) };
             page.Controls.Add(mainCard);
-            var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 6, BackColor = Theme.Surface, Margin = new Padding(0) };
+            var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 7, BackColor = Theme.Surface, Margin = new Padding(0) };
             grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 36));
             grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 64));
-            foreach (int h in new[] { 34, 38, 38, 44, 52, 86 }) grid.RowStyles.Add(new RowStyle(SizeType.Absolute, h));
+            foreach (int h in new[] { 34, 38, 38, 44, 52, 26, 82 }) grid.RowStyles.Add(new RowStyle(SizeType.Absolute, h));
             mainCard.Controls.Add(grid);
 
-            var enableToggle = Check("Ativar envio automático por voz", settings.VoiceChatEnabled, v =>
+            var enableToggle = Check("Ativar chat por voz na pista", settings.VoiceChatEnabled, v =>
             {
                 settings.VoiceChatEnabled = v;
                 if (!v)
@@ -396,7 +394,7 @@ namespace Arthur.LmuOverlay
             }
             voiceMicrophone.SelectedIndexChanged += delegate { settings.VoiceMicrophone = voiceMicrophone.SelectedIndex - 1; QueueSave(); };
 
-            var langLbl = Label("Modo ativo (botão principal)", 30);
+            var langLbl = Label("Idioma e tradução", 30);
             langLbl.ForeColor = Theme.Muted;
             langLbl.Dock = DockStyle.Fill;
             grid.Controls.Add(langLbl, 0, 2);
@@ -440,7 +438,7 @@ namespace Arthur.LmuOverlay
             voiceModelBadge.Dock = DockStyle.Fill;
             voiceModelBadge.Font = new Font(Theme.BodyFont, 8.6f);
             modelRow.Controls.Add(voiceModelBadge, 0, 0);
-            voiceDownloadModelBtn = Button("Baixar ggml-small.bin", DownloadMultilingualModel, PitButtonKind.Secondary);
+            voiceDownloadModelBtn = Button("Baixar pacote PT/EN", DownloadMultilingualModel, PitButtonKind.Primary);
             voiceDownloadModelBtn.Anchor = AnchorStyles.Right;
             voiceDownloadModelBtn.MinimumSize = new Size(176, 32);
             voiceDownloadModelBtn.Height = 32;
@@ -448,14 +446,21 @@ namespace Arthur.LmuOverlay
             grid.Controls.Add(modelRow, 0, 4);
             grid.SetColumnSpan(modelRow, 2);
 
-            voiceState = Label("", 80);
+            var usageHint = Label("Na pista: segure o botão para falar e solte para enviar  •  Toque rápido troca PT→EN / PT→PT / EN→EN.", 24);
+            usageHint.Dock = DockStyle.Fill;
+            usageHint.ForeColor = Theme.Accent;
+            usageHint.Font = new Font(Theme.BodyFont, 8.4f, FontStyle.Bold);
+            grid.Controls.Add(usageHint, 0, 5);
+            grid.SetColumnSpan(usageHint, 2);
+
+            voiceState = Label("", 78);
             voiceState.Dock = DockStyle.Fill;
             voiceState.ForeColor = Theme.Muted;
             voiceState.Font = new Font(Theme.BodyFont, 8.6f);
-            grid.Controls.Add(voiceState, 0, 5);
+            grid.Controls.Add(voiceState, 0, 6);
             grid.SetColumnSpan(voiceState, 2);
             UpdateVoiceModelBadge();
-            UpdateVoiceState("Toque rápido no botão principal troca PT→EN / PT→PT / EN→EN. Segure para gravar e enviar.");
+            UpdateVoiceState("Vincule um botão do volante ou uma tecla acima para começar.");
 
             // Card 2 (Collapsible): Optional Direct Shortcuts per Mode
             var directCard = new SettingsCard { Height = 198, Margin = new Padding(0, 0, 0, 14) };

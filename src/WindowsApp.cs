@@ -57,7 +57,7 @@ namespace Arthur.LmuOverlay
         [DataMember] public bool VoiceChatEnabled,VoiceChatPaste;
         [DataMember] public int VoiceChatKey,VoiceChatModifiers;
         [DataMember] public int VoicePtKey,VoicePtModifiers,VoiceEnKey,VoiceEnModifiers,VoicePtEnKey,VoicePtEnModifiers;
-        [DataMember] public string VoiceWhisperExecutable="",VoiceWhisperModel="",VoiceLanguage="en";
+        [DataMember] public string VoiceWhisperExecutable="",VoiceWhisperModel="",VoiceLanguage="pt-en";
         [DataMember] public int VoiceMicrophone=-1;
         [DataMember] public string LmuExecutablePath="";
         [DataMember(EmitDefaultValue=false)] public int Opacity;
@@ -79,7 +79,7 @@ namespace Arthur.LmuOverlay
             SpotterEnabled=SpotterLateral=SpotterAccidentsFlags=SpotterBlueFlag=SpotterTrackLimits=true;
             PedalsSplitModules=false;PedalsShowTelemetry=PedalsShowBars=PedalsShowWheel=PedalsShowGear=true;PedalsShowAbsTrace=PedalsCleanExpanded=true;
             GlobalFontFamily="Segoe UI";
-            VoiceMicrophone=-1;VoiceLanguage=VoiceMode.En;VoiceWhisperExecutable="";VoiceWhisperModel="";LmuExecutablePath="";
+            VoiceMicrophone=-1;VoiceLanguage=VoiceMode.PtToEn;VoiceWhisperExecutable="";VoiceWhisperModel="";LmuExecutablePath="";
             ShowPedals=ShowTable=Flags=PulseShift=SmoothMotion=FollowGameMonitor=true; HotkeyKey=(int)Keys.F8; HotkeyModifiers=0;
         }
         public static AppSettings Load(out string warning)
@@ -357,11 +357,11 @@ namespace Arthur.LmuOverlay
             AppLog.Write("Configuração pronta",null);
             saveTimer.Tick+=delegate { saveTimer.Stop(); string error=settings.Save(); saved.Text=error.Length==0 ? "Alterações salvas." : error;if(gearDialog!=null && !gearDialog.IsDisposed && gearDialog.IsHandleCreated) gearDialog.SetSaveState(saved.Text); };
             timer.Tick+=Tick;
-            trayMenu.Items.Add("Abrir painel",null,delegate { ShowController(); });
-            trayMenu.Items.Add("Aprendizado",null,delegate { OpenLearning(); });
-            trayMenu.Items.Add("Posicionar / travar",null,delegate { positioning.Checked=!positioning.Checked; });
+            trayMenu.Items.Add("Abrir configurações",null,delegate { ShowController(); });
+            trayMenu.Items.Add("Análise de Voltas",null,delegate { OpenLearning(); });
+            trayMenu.Items.Add("Posicionar painéis (Ctrl+Alt+L)",null,delegate { positioning.Checked=!positioning.Checked; });
             trayVisibility.Click+=delegate { ToggleVisible(); };trayMenu.Items.Add(trayVisibility);
-            trayMenu.Items.Add(new ToolStripSeparator());trayMenu.Items.Add("Encerrar o app",null,delegate { ExitApp(); });
+            trayMenu.Items.Add(new ToolStripSeparator());trayMenu.Items.Add("Encerrar app",null,delegate { ExitApp(); });
             trayMenu.Opening+=delegate { popup.Open();ApplyVisibility(); };
             trayMenu.Closed+=delegate { popup.Close(Now); };
             tray.Text=AppInfo.Name;tray.Icon=Icon;tray.ContextMenuStrip=trayMenu;
@@ -545,19 +545,17 @@ namespace Arthur.LmuOverlay
             Options.ShiftRpm=0;Options.SteeringRange=0;Options.WheelMaximumRotation=0;Options.CarMaximumRotation=0;Options.SteeringGain=settings.SteeringGain;Options.PulseShift=true;
             pedals.ScaleValue=settings.PedalsScale/100.0;table.ScaleValue=settings.TableScale/100.0;
             pedals.PreferredWidth=settings.PedalsWidth;pedals.PreferredHeight=settings.PedalsHeight;table.PreferredWidth=settings.TableWidth;table.PreferredHeight=settings.TableHeight;
-            pedals.Location=new Point(settings.PedalsX,settings.PedalsY);table.Location=new Point(settings.TableX,settings.TableY);
             for(int i=0;i<extras.Length;i++)
             {
-                var p=settings.Widgets[i];extras[i].Location=new Point(p.X,p.Y);extras[i].PreferredWidth=p.Width;extras[i].PreferredHeight=p.Height;
+                var p=settings.Widgets[i];extras[i].PreferredWidth=p.Width;extras[i].PreferredHeight=p.Height;
             }
-            brakingPanel.Location=new Point(settings.BrakingWidget.X,settings.BrakingWidget.Y);
             brakingPanel.PreferredWidth=settings.BrakingWidget.Width;brakingPanel.PreferredHeight=settings.BrakingWidget.Height;
-            pedalTelemetryPanel.Location=new Point(settings.PedalTelemetryWidget.X,settings.PedalTelemetryWidget.Y);
             pedalTelemetryPanel.PreferredWidth=settings.PedalTelemetryWidget.Width;pedalTelemetryPanel.PreferredHeight=settings.PedalTelemetryWidget.Height;
-            pedalWheelPanel.Location=new Point(settings.PedalWheelWidget.X,settings.PedalWheelWidget.Y);
             pedalWheelPanel.PreferredWidth=settings.PedalWheelWidget.Width;pedalWheelPanel.PreferredHeight=settings.PedalWheelWidget.Height;
-            pedalGearPanel.Location=new Point(settings.PedalGearWidget.X,settings.PedalGearWidget.Y);
             pedalGearPanel.PreferredWidth=settings.PedalGearWidget.Width;pedalGearPanel.PreferredHeight=settings.PedalGearWidget.Height;
+            Rectangle vp=settings.FollowGameMonitor ? ResolveGameViewport() : Rectangle.Empty;
+            if(!vp.IsEmpty) lastGameViewport=vp;
+            Rectangle? fitBounds=vp.IsEmpty ? (Rectangle?)null : vp;
             for(int i=0;i<panels.Length;i++)
             {
                 panels[i].Appearance=i==7 ? settings.BrakingAppearance
@@ -565,10 +563,8 @@ namespace Arthur.LmuOverlay
                     : i==9 ? settings.PedalWheelAppearance
                     : i==10 ? settings.PedalGearAppearance
                     : settings.Appearance[i];
-                panels[i].FitSize();
+                panels[i].FitSize(fitBounds);
             }
-            Rectangle vp=ResolveGameViewport();
-            if(!vp.IsEmpty) lastGameViewport=vp;
             ApplyPanelLocations(vp);
             PushBrakingRuntimeOptions(Now);
             PushCoachRuntimeOptions(Now);
@@ -624,21 +620,35 @@ namespace Arthur.LmuOverlay
         }
         void ApplyVisibility()
         {
-            if(!GameRunning())
+            double now=Now;
+            bool editing=positioning.Checked;
+            bool previewGear=appearancePanelIndex>=0;
+            bool gameAliveNow=GameRunning();
+            if(!gameAliveNow)
             {
-                foreach(var panel in panels) panel.SetRequestedVisibility(false);
-                PushBrakingRuntimeOptions(Now);
-                PushCoachRuntimeOptions(Now);
+                bool anyPedalMod=!settings.PedalsSplitModules || settings.PedalsShowTelemetry || settings.PedalsShowWheel || settings.PedalsShowGear;
+                // Allow brand-new users to position and preview panels even before launching LMU!
+                // As soon as positioning/gear dialog closes while LMU is closed, every panel hides cleanly.
+                pedals.SetRequestedVisibility(appearancePanelIndex==0 || (editing && settings.ShowPedals && !settings.PedalsSplitModules && anyPedalMod));
+                pedalTelemetryPanel.SetRequestedVisibility(appearancePanelIndex==8 || (editing && settings.ShowPedals && settings.PedalsSplitModules && settings.PedalsShowTelemetry));
+                pedalWheelPanel.SetRequestedVisibility(appearancePanelIndex==9 || (editing && settings.ShowPedals && settings.PedalsSplitModules && settings.PedalsShowWheel));
+                pedalGearPanel.SetRequestedVisibility(appearancePanelIndex==10 || (editing && settings.ShowPedals && settings.PedalsSplitModules && settings.PedalsShowGear));
+                table.SetRequestedVisibility(appearancePanelIndex==1 || (editing && settings.ShowTable));
+                for(int i=0;i<extras.Length;i++)
+                    extras[i].SetRequestedVisibility(appearancePanelIndex==i+2 || (editing && settings.Widgets[i].Visible));
+                brakingPanel.SetRequestedVisibility(appearancePanelIndex==7 || (editing && settings.BrakingWidget.Visible));
+                PushBrakingRuntimeOptions(now);
+                PushCoachRuntimeOptions(now);
                 voiceOverlay.Clear();
                 voiceRecordingWasValid=false;
                 if(voiceDictation.Recording && !voiceStopRequested)
                 {
-                    voiceStopRequested=true;voiceStopAt=Now;voiceDictation.Cancel();
+                    voiceStopRequested=true;voiceStopAt=now;voiceDictation.Cancel();
                 }
                 trayVisibility.Enabled=false;
+                trayVisibility.Text=editing ? "Conclua o posicionamento (Esc)" : "Mostrar / ocultar: disponível na pista";
                 return;
             }
-            double now=Now;bool editing=positioning.Checked;
             IntPtr fg=Win32.GetForegroundWindow();
             bool gameVisible=IsGameVisibleForOverlay(fg,now);
             bool controllerFocused=Visible && WindowState!=FormWindowState.Minimized && (fg==Handle || (gearDialog!=null && !gearDialog.IsDisposed && gearDialog.IsHandleCreated && fg==gearDialog.Handle));
@@ -735,11 +745,16 @@ namespace Arthur.LmuOverlay
             settings.PedalsScale=settings.TableScale=100;
             settings.PedalsWidth=settings.PedalsHeight=settings.TableWidth=settings.TableHeight=0;
             settings.PedalsX=r.Left+Math.Max(0,(r.Width-Painter.PedalsWidth)/2);settings.PedalsY=r.Bottom-Painter.PedalsHeight-24;
-            settings.TableX=r.Left+22;settings.TableY=r.Top+70;settings.PositionsSet=true;
+            settings.TableX=r.Left+22;settings.TableY=r.Top+120;settings.PositionsSet=true;
             for(int i=0;i<settings.Widgets.Length;i++)
-            { var p=settings.Widgets[i];p.X=i==4?r.Left+(r.Width-460)/2:r.Right-(i<2 ? 344 : 690);p.Y=i==4?r.Top+r.Height/3:r.Top+70+(i%2)*300;p.Width=p.Height=0; }
+            {
+                var p=settings.Widgets[i];
+                if(i==4) { p.X=r.Left+(r.Width-460)/2; p.Y=r.Top+24; }
+                else { p.X=r.Right-(i<2 ? 344 : 690); p.Y=r.Top+120+(i%2)*300; }
+                p.Width=p.Height=0;
+            }
             var bs=Painter.WidgetSize(PanelKind.Braking);
-            settings.BrakingWidget.X=r.Left+(r.Width-bs.Width)/2;settings.BrakingWidget.Y=r.Top+135;settings.BrakingWidget.Width=settings.BrakingWidget.Height=0;
+            settings.BrakingWidget.X=r.Left+(r.Width-bs.Width)/2;settings.BrakingWidget.Y=r.Top+190;settings.BrakingWidget.Width=settings.BrakingWidget.Height=0;
             int splitStartX=r.Left+Math.Max(0,(r.Width-820)/2),splitY=r.Bottom-Painter.PedalsHeight-24;
             settings.PedalTelemetryWidget.X=splitStartX;settings.PedalTelemetryWidget.Y=splitY;settings.PedalTelemetryWidget.Width=settings.PedalTelemetryWidget.Height=0;
             settings.PedalWheelWidget.X=splitStartX+480;settings.PedalWheelWidget.Y=splitY;settings.PedalWheelWidget.Width=settings.PedalWheelWidget.Height=0;
@@ -858,7 +873,10 @@ namespace Arthur.LmuOverlay
             if(wheelPreviewBox!=null && wheelPreviewBox.Visible) wheelPreviewBox.Invalidate();
             if(now-lastTable>=.1)
             {
-                lastTable=now;table.FitSize();table.DrawFrame();foreach(var panel in extras) if(panel.Kind!=PanelKind.Delta)panel.DrawFrame();
+                lastTable=now;
+                table.FitSize(settings.FollowGameMonitor && !lastGameViewport.IsEmpty ? (Rectangle?)lastGameViewport : null);
+                table.DrawFrame();
+                foreach(var panel in extras) if(panel.Kind!=PanelKind.Delta)panel.DrawFrame();
             }
             if(now-lastMaintenance>=.25)
             {
@@ -871,6 +889,7 @@ namespace Arthur.LmuOverlay
                     if(!vp.IsEmpty && vp!=lastGameViewport)
                     {
                         lastGameViewport=vp;
+                        foreach(var panel in panels) panel.FitSize(vp);
                         ApplyPanelLocations(vp);
                         foreach(var panel in panels) if(panel.Visible) panel.DrawFrame();
                     }
@@ -885,14 +904,17 @@ namespace Arthur.LmuOverlay
                 if(learningWindow!=null && !learningWindow.IsDisposed && learningWindow.TopMost!=learningActive) learningWindow.TopMost=learningActive;
                 status.Text=pedals.RenderStatus.Length>0 ? pedals.RenderStatus : table.RenderStatus.Length>0 ? table.RenderStatus : Current.Status;
                 status.ForeColor=Current.HasTelemetry ? Theme.Throttle : Theme.Muted;
-                if(positioning.Checked) headerPill.SetState("POSICIONANDO CARDS",Theme.Accent);
+                if(positioning.Checked) headerPill.SetState("POSICIONANDO PAINÉIS",Theme.Accent);
                 else if(Current.HasTelemetry && !Current.Stale && Current.InRealtime) headerPill.SetState("NA PISTA • AO VIVO",Theme.Throttle);
                 else if(Current.Connected) headerPill.SetState("LMU CONECTADO",Theme.Accent);
                 else headerPill.SetState("AGUARDANDO LMU",Theme.Muted);
                 UpdateBrakingStatusText();
                 UpdateCoachStatusText();
-                steeringStatus.Text=(settings.UsePhysicalWheel ? "Volante físico: "+Current.WheelStatus+" • "+(settings.WheelCalibration==null ? "clique em Calibrar volante" : settings.WheelCalibration.DeviceName) :
-                    "Modo JOGO: "+Instruments.SteeringSource(Current,Options.SteeringRange)+" • não mede o volante físico")+"\n"+penalties.Status;
+                steeringStatus.Text=settings.UsePhysicalWheel
+                    ? (settings.WheelCalibration==null
+                        ? "Não calibrado — clique em Calibrar volante (leva 10 segundos)."
+                        : "Calibrado: "+settings.WheelCalibration.DeviceName+" ("+Current.WheelStatus+")")
+                    : "Usando giro do jogo (ative acima para sincronizar com seu volante físico).";
                 Diagnostic();
             }
         }
@@ -984,7 +1006,7 @@ namespace Arthur.LmuOverlay
             if(!exitRequested && e.CloseReason==CloseReason.UserClosing)
             {
                 e.Cancel=true;Hide();TopMost=false;AppLog.Write("Painel fechado; overlays continuam ativos",null);
-                if(!notifiedClose) { notifiedClose=true;tray.ShowBalloonTip(3500,AppInfo.Name+" continua aberto","Use o atalho para mostrar/ocultar. Para sair, escolha Encerrar o app no painel ou no ícone junto ao relógio.",ToolTipIcon.Info); }
+                if(!notifiedClose) { notifiedClose=true;tray.ShowBalloonTip(4000,AppInfo.Name+" continua na bandeja",KeyCapture.Display(settings.HotkeyKey,settings.HotkeyModifiers)+" oculta na pista • Ctrl+Alt+O reabre esta janela • Clique em Encerrar app para sair.",ToolTipIcon.Info); }
                 return;
             }
             base.OnFormClosing(e);
@@ -1032,12 +1054,12 @@ namespace Arthur.LmuOverlay
         {
             if(!closing)
             {
-                closing=true;CancelModelDownload();lmuLauncher.Dispose();sector.Dispose();timer.Stop();saveTimer.Stop();settings.Save();BrakingDatabase.FlushPendingSaves();
+                closing=true;CancelModelDownload();lmuLauncher.Dispose();sector.Dispose();timer.Stop();saveTimer.Stop();settings.Save();
                 SystemEvents.DisplaySettingsChanged-=DisplaySettingsChanged;AppLog.Write("Aplicativo encerrado",null);
                 for(int i=1;i<=4;i++) Win32.UnregisterHotKey(Handle,i);
-                foreach(var panel in panels) panel.Close();pump.LearningSample=null;pump.Dispose();deltaRepository.Dispose();learning.Dispose();
+                foreach(var panel in panels) panel.Close();pump.LearningSample=null;pump.Dispose();BrakingDatabase.FlushPendingSaves();deltaRepository.Dispose();learning.Dispose();
                 if(learningWindow!=null && !learningWindow.IsDisposed) learningWindow.Close();
-                voiceDictation.Dispose();voiceOverlay.Dispose();brakingAudio.Dispose();coachAudio.Dispose();if(previewPainter!=null) previewPainter.Dispose();countries.Dispose();steeringSetup.Dispose();vehicleDamage.Dispose();penalties.Dispose();wheel.Dispose();tray.Visible=false;tray.Dispose();trayMenu.Dispose();timer.Dispose();saveTimer.Dispose();
+                voiceDictation.Dispose();voiceOverlay.Dispose();brakingAudio.Dispose();coachAudio.Dispose();if(previewPainter!=null) previewPainter.Dispose();if(cockpitTips!=null) cockpitTips.Dispose();countries.Dispose();steeringSetup.Dispose();vehicleDamage.Dispose();penalties.Dispose();wheel.Dispose();tray.Visible=false;tray.Dispose();trayMenu.Dispose();timer.Dispose();saveTimer.Dispose();
             }
             base.OnFormClosed(e);
         }

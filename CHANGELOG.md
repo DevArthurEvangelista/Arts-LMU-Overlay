@@ -6,19 +6,30 @@ Todas as mudanças documentadas do projeto estão consolidadas abaixo com base n
 
 ---
 
-## [0.14.0] — 2026-11-18
+## [0.14.0] — Release Pública Completa (Windows x64)
 
-### Rebranding Completo — WEC Broadcast / Le Mans Pitwall
-- **Nova Identidade Visual e Emblema Vetorial Motorsport (`assets/BrandLogo.png`, `assets/App.ico`, `src/Branding.cs`):**
-  - Substituído o avatar anterior por um **escudo chanfrado de carbono com monograma geométrico `A` em Branco + Âmbar Endurance (`#FF7A18`)**, aplicado no executável, ícone da bandeja/Windows, instalador, cabeçalho do app e documentação.
-  - Nova paleta de transmissão oficial de Endurance (`#0B0C0F` carbono profundo, `#14171E` grafite pitwall, `#FF7A18` Âmbar Endurance, cores de classe WEC: Hypercar Vermelho, LMP2 Azul, LMGT3 Laranja).
-- **Linguagem Visual Unificada em Todos os 7 Cards da Pista (`src/Renderer.cs`, `src/PedalDesign.cs`, `src/DeltaDesign.cs`, `src/WidgetRenderer.cs`, `src/TyreDamageRenderer.cs`, `src/VoiceStatusOverlay.cs`):**
-  - Todos os painéis agora compartilham a mesma moldura técnica chanfrada de broadcast (`CutRect` 45° no canto superior direito), barra superior de acento, tipografia condensada `Bahnschrift` + dados tabulares `Consolas`.
-  - Gráfico de pedais de 10 s com preenchimento sutil sob as curvas, barras técnicas quadradas (`FRE`/`ACE`), módulo de marcha chanfrado, torre de classificação WEC com destaque âmbar para o piloto, e barra de Delta com marcações de escala e faixas de alerta chanfradas.
-- **Reestruturação Completa do Painel de Controle Desktop (`src/UiControls.cs`, `src/SettingsDesign.cs`, `src/DeltaSettings.cs`, `src/VoiceChatSettings.cs`, `src/SectorSettings.cs`, `src/PanelAppearanceDialog.cs`):**
-  - Barra de título nativa escura do Windows 10/11 (`DwmSetWindowAttribute`), controles modernos próprios (`PitToggle` switches, `PitButton` âmbar/grafite/perigo, `PitComboBox` 100% escuro em todo o app, `PitStatusPill` ao vivo no cabeçalho).
-  - Navegação intuitiva em **5 abas claras** para qualquer piloto entender de primeira: **`01 Cockpit`** (grade uniforme de todos os 7 cards incluindo Delta), **`02 Volante e Pedais`**, **`03 Chat por Voz`** (aba dedicada), **`04 Treino Offline`** (fluxo 1-2-3), **`05 Sistema`**, além de **Análise de Voltas** em destaque.
-  - Caminhos técnicos (`whisper-cli.exe`, `.bin`), ajustes manuais de rotação e diagnósticos do Sector organizados em gavetas expansíveis **"Avançado"**, mantendo 100% das funções intactas sem poluir a tela inicial.
+### Principais Novidades
+- **Identidade Visual WEC Broadcast / Le Mans Pitwall:** paleta Carbono + Âmbar Endurance (`#FF7A18`), barra de título escura nativa, 8 painéis unificados, fonte global + engrenagem `⚙` individual por painel, acompanhamento automático de monitor e modo modular para separar Pedais e Motor em 3 blocos independentes.
+- **Assistente de Frenagem no Retrovisor com `%` de Pressão (`src/BrakingAssist.cs`, `src/BrakingDesign.cs`, `src/BrakingAudio.cs`):**
+  - Círculo minimalista estilo BPA (Verde `-1,5 s` → Amarelo `-1,0 s` → Laranja `-0,5 s` exibindo a porcentagem de pico esperada → Vermelho diminuindo em tempo real com a porcentagem de *trail braking*), 3 bipes + som contínuo de alívio.
+  - Salvamento automático atômico (com backup `.bak` e proteção contra voltas corrompidas) isolado por **circuito, layout, categoria e clima (seco/chuva)** — sem tempos pessoais embutidos no repositório.
+- **Coach IA + Spotter 3D em Português (`src/CoachEngine.cs`, `src/SpotterEngine.cs`, `src/CoachAudio.cs`):**
+  - Spotter 3D com banco pré-aquecido em RAM (carros ao lado, 3 alinhados, acidentes, bandeiras amarelas/FCY, bandeira azul multiclasse, *track limits* e danos).
+  - **Qualificação privada (LMU):** silencia automaticamente carros-fantasma laterais, acidentes e bandeira azul em sessões de Qualy (`Session 5..8`), mantendo alertas próprios (*track limits* e furo de pneu).
+  - **Full Course Yellow (`Phase == 6`):** corrigida detecção de FCY e preservação de alertas de dano durante bandeira amarela total.
+  - Coach IA a 125 Hz (travamento por eixo com sugestão de Brake Bias, *trail braking*, ABS, saída, pneus e resumo de 1 frase na reta principal) com download 1-clique da voz neural offline e progresso em `%`.
+- **Estratégia de Corrida (`src/RaceWidgets.cs`, `src/WidgetRenderer.cs`, `src/TyreDamageRenderer.cs`):**
+  - Leitura nativa de **Energia Virtual (`mVirtualEnergy`)** e bateria (`mStateOfCharge`), consumo por volta, autonomia, pit stops restantes, fator limitante (`VE` vs `COMB.`) e previsão de desgaste de pneus com recomendação de troca.
+- **Pedais com ABS / Travamento Progressivo e Trocas Ótimas LMGT3 (`src/PedalDesign.cs`, `src/Core.cs`):**
+  - Linha amarela contínua de ABS (GT3) e travamento progressivo de rodas (Hypercar/LMP2/GTE) + pontos ótimos de troca de marcha calibrados para os 10 LMGT3.
+- **Chat por Voz Offline PT/EN/Tradução (`src/VoiceChat.cs`, `src/VoiceChatSettings.cs`):**
+  - 3 modos (`PT → EN` padrão, `PT → PT`, `EN → EN`) com alternância por toque rápido, filtro anti-`[BLANK_AUDIO]` e download 1-clique do modelo salvo em `%LOCALAPPDATA%\ArthurLMUOverlay\Whisper`.
+- **Análise de Voltas & Replay Pro (`src/LearningWindow.cs`, `src/LearningPainter.cs`, `src/LearningComparison.cs`):**
+  - Mapa Norte-acima, alinhamento Procrustes 2D para importação de voltas MoTeC `.ld`/`.zip`, replay com miniaturas dos 2 carros, zoom lado a lado e ranking Top 5 de maiores perdas.
+- **Auditoria de UX & Instalador `.msi` Compacto (`installer/ArtsLmuOverlay.wxs`):**
+  - Novo instalador nativo **WiX v5 `.msi` (~14,3 MB)** por usuário (sem UAC), incluindo todas as DLLs necessárias (`NAudio*.dll`, `Microsoft.Win32.Registry.dll`, `Whisper\whisper-cli.exe` + DLLs sem modelos `.bin` gigantes).
+  - Melhorias de UX para usuários novos: pré-visualização/posicionamento de painéis mesmo com LMU fechado, detecção automática do LMU na Steam, remoção de jargão técnico e correção de sobreposição inicial em 1080p.
+  - **910 verificações automatizadas** passando em `tests/Checks.csproj`.
 
 ---
 

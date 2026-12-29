@@ -23,17 +23,15 @@ namespace Arthur.LmuOverlay
         public string Summary()
         {
             if (FilesScanned == 0)
-                return "Nenhum arquivo de telemetria (.ld, .zip, .csv ou .duckdb) encontrado.";
+                return "Nenhum arquivo de volta (.ld ou .zip) encontrado.";
             var sb = new StringBuilder();
             sb.Append("Importação concluída: ");
             sb.Append(ProfilesImported);
-            sb.Append(" perfil(is) salvo(s)");
+            sb.Append(" volta(s) salva(s)");
             if (ProfilesSkippedSlower > 0)
-                sb.Append(" • " + ProfilesSkippedSlower + " mantido(s) (salvo já era mais rápido)");
+                sb.Append(" • " + ProfilesSkippedSlower + " mantida(s) (referência salva já era mais rápida)");
             if (FilesUnsupported > 0)
                 sb.Append(" • " + FilesUnsupported + " arquivo(s) ignorado(s)");
-            if (DuckDbSkipped > 0)
-                sb.Append(" • " + DuckDbSkipped + " .duckdb precisa(m) de duckdb/Python ou formato .ld");
             return sb.ToString();
         }
     }

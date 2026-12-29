@@ -1,7 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Text.RegularExpressions;
 using System.Threading;
+using Microsoft.Win32;
 
 namespace Arthur.LmuOverlay
 {
@@ -48,6 +51,46 @@ namespace Arthur.LmuOverlay
                 WorkingDirectory = Path.GetDirectoryName(executable),
                 Arguments = "", UseShellExecute = false
             };
+        }
+
+        public static string TryAutoDetect()
+        {
+            var candidates = new List<string>();
+            try
+            {
+                using (var key = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam"))
+                {
+                    string steamPath = key != null ? key.GetValue("SteamPath") as string : null;
+                    if (!string.IsNullOrWhiteSpace(steamPath))
+                    {
+                        steamPath = steamPath.Replace('/', Path.DirectorySeparatorChar);
+                        candidates.Add(Path.Combine(steamPath, "steamapps", "common", "Le Mans Ultimate", Executable));
+                        string vdf = Path.Combine(steamPath, "steamapps", "libraryfolders.vdf");
+                        if (File.Exists(vdf))
+                        {
+                            string text = File.ReadAllText(vdf);
+                            foreach (Match m in Regex.Matches(text, "\"path\"\\s+\"([^\"]+)\"", RegexOptions.IgnoreCase))
+                            {
+                                string lib = m.Groups[1].Value.Replace("\\\\", "\\");
+                                candidates.Add(Path.Combine(lib, "steamapps", "common", "Le Mans Ultimate", Executable));
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            candidates.Add(@"C:\Program Files (x86)\Steam\steamapps\common\Le Mans Ultimate\" + Executable);
+            candidates.Add(@"C:\Program Files\Steam\steamapps\common\Le Mans Ultimate\" + Executable);
+            candidates.Add(@"D:\SteamLibrary\steamapps\common\Le Mans Ultimate\" + Executable);
+            candidates.Add(@"E:\SteamLibrary\steamapps\common\Le Mans Ultimate\" + Executable);
+
+            foreach (string c in candidates)
+            {
+                try { if (File.Exists(c)) return Resolve(c); }
+                catch { }
+            }
+            return "";
         }
 
         public static string RunningGameReason()

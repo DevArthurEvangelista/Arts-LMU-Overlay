@@ -30,11 +30,14 @@ namespace Arthur.LmuOverlay
 
         public static string[] Microphones()
         {
-            int count = WaveIn.DeviceCount;
+            int count = WaveInEvent.DeviceCount;
             var result = new string[count + 1];
             result[0] = "Padrão do Windows";
             for (int i = 0; i < count; i++)
-                result[i + 1] = WaveIn.GetCapabilities(i).ProductName;
+            {
+                try { result[i + 1] = WaveInEvent.GetCapabilities(i).ProductName; }
+                catch { result[i + 1] = "Microfone " + (i + 1); }
+            }
             return result;
         }
 
@@ -52,15 +55,15 @@ namespace Arthur.LmuOverlay
             }
             if (!File.Exists(execPath) || !File.Exists(resolvedModel))
             {
-                Fail("Escolha whisper-cli.exe e o arquivo do modelo Whisper.");
+                Fail("Pacote de voz não instalado. Clique em 'Baixar pacote PT/EN' na aba Chat por Voz.");
                 return false;
             }
             if (VoiceMode.RequiresMultilingual(mode) && VoiceMode.IsEnglishOnlyModel(resolvedModel))
             {
-                Fail("Modelo somente inglês (" + Path.GetFileName(resolvedModel) + "). Baixe o modelo multilíngue (ggml-small.bin) na aba Chat por Voz.");
+                Fail("Pacote atual é somente inglês. Baixe o pacote PT/EN na aba Chat por Voz.");
                 return false;
             }
-            int devCount = WaveIn.DeviceCount;
+            int devCount = WaveInEvent.DeviceCount;
             if (devCount <= 0)
             {
                 Fail("Nenhum microfone encontrado no Windows.");

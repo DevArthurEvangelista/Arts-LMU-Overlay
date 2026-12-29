@@ -79,7 +79,14 @@ namespace Arthur.LmuOverlay
    return Interlocked.CompareExchange(ref pendingCommand,command,null)==null;
   }
   public event Action Restored;public bool Busy{get{return Volatile.Read(ref busy)!=0;}}public SectorState State{get{return Interlocked.CompareExchange(ref state,null,null);}}
-  public SectorEngine(string install,string data,Action<string,Exception> error):this(SectorAccess.Read,()=>SectorRuntime.Prepare(Path.Combine(install,SectorRuntime.Archive),Path.Combine(data,"SectorRuntime")),SectorChild.Start,Path.Combine(data,"TreinoSector"),error){}
+  static string ResolveArchivePath(string install)
+  {
+   string direct=Path.Combine(install,SectorRuntime.Archive);
+   if(File.Exists(direct))return direct;
+   string inAssets=Path.Combine(install,"assets",SectorRuntime.Archive);
+   return File.Exists(inAssets)?inAssets:direct;
+  }
+  public SectorEngine(string install,string data,Action<string,Exception> error):this(SectorAccess.Read,()=>SectorRuntime.Prepare(ResolveArchivePath(install),Path.Combine(data,"SectorRuntime")),SectorChild.Start,Path.Combine(data,"TreinoSector"),error){}
   internal SectorEngine(Func<SectorAdmission> a,Func<string> unpack,Func<string,string,int,ISectorChild> start,string dir,Action<string,Exception> error){access=a;prepare=unpack;launch=start;sessions=dir;log=error;}
   void Publish(string phase,string message){Interlocked.Exchange(ref state,new SectorState{Phase=phase,Message=message});}
   public bool Start(){return Start("");}

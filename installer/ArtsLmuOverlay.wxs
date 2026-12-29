@@ -1,0 +1,171 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <Package Name="Arts LMU OVERLAY"
+           Manufacturer="Arthur Gabriel Evangelista Santos"
+           Version="0.14.0.0"
+           UpgradeCode="A7D8E5F1-3C42-4B9E-8F21-9A4C6E2B0140"
+           Scope="perUser"
+           Language="1046"
+           Codepage="1252"
+           InstallerVersion="500"
+           Compressed="yes">
+
+    <SummaryInformation Description="Instalador oficial do Arts LMU OVERLAY para Le Mans Ultimate (Windows x64)"
+                        Manufacturer="Arthur Gabriel Evangelista Santos" />
+
+    <MajorUpgrade DowngradeErrorMessage="Uma versão mais recente do Arts LMU OVERLAY já está instalada."
+                  AllowSameVersionUpgrades="yes" />
+
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Icon Id="AppIcon.ico" SourceFile="assets\App.ico" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/DevArthurEvangelista/Arts-LMU-Overlay" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/DevArthurEvangelista/Arts-LMU-Overlay" />
+    <Property Id="ARPNOREPAIR" Value="1" />
+
+    <WixVariable Id="WixUILicenseRtf" Value="installer\Licenca.rtf" />
+    <ui:WixUI Id="WixUI_Minimal" />
+
+    <!-- Launch Arts LMU OVERLAY automatically option on finish -->
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Abrir o Arts LMU OVERLAY agora" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
+    <Property Id="WixShellExecTarget" Value="[#LMUOverlayExe]" />
+    <CustomAction Id="LaunchApplication"
+                  DllEntry="WixShellExec"
+                  Impersonate="yes"
+                  BinaryRef="Wix4UtilCA_X86" />
+    <UI>
+      <Publish Dialog="ExitDialog"
+               Control="Finish"
+               Event="DoAction"
+               Value="LaunchApplication"
+               Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 and NOT Installed" />
+    </UI>
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsSubDir" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="ArthurLMUOverlay">
+          <Directory Id="WhisperDir" Name="Whisper" />
+          <Directory Id="LicencasDir" Name="Licencas" />
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder" />
+    <StandardDirectory Id="DesktopFolder" />
+
+    <Feature Id="MainFeature" Title="Arts LMU OVERLAY" Level="1">
+      <ComponentGroupRef Id="AppCoreFiles" />
+      <ComponentGroupRef Id="WhisperEngineFiles" />
+      <ComponentGroupRef Id="LicenseFiles" />
+      <ComponentGroupRef Id="AppShortcuts" />
+    </Feature>
+
+    <ComponentGroup Id="AppCoreFiles" Directory="INSTALLFOLDER">
+      <Component Id="MainExecutable" Guid="B1014E20-1001-4E91-9A2B-100000000001">
+        <File Id="LMUOverlayExe" Source="bin\Release\net48\LMUOverlay.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="MainConfig" Guid="B1014E20-1001-4E91-9A2B-100000000002">
+        <File Source="bin\Release\net48\LMUOverlay.exe.config" KeyPath="yes" />
+      </Component>
+      <Component Id="ReadMeTxt" Guid="B1014E20-1001-4E91-9A2B-100000000003">
+        <File Source="LEIA-ME.txt" KeyPath="yes" />
+      </Component>
+      <Component Id="SectorZip" Guid="B1014E20-1001-4E91-9A2B-100000000004">
+        <File Source="assets\SectorRuntime-1.0.0.zip" KeyPath="yes" />
+      </Component>
+      <Component Id="DllNAudio" Guid="B1014E20-1001-4E91-9A2B-100000000010">
+        <File Source="bin\Release\net48\NAudio.dll" KeyPath="yes" />
+      </Component>
+      <Component Id="DllNAudioAsio" Guid="B1014E20-1001-4E91-9A2B-100000000011">
+        <File Source="bin\Release\net48\NAudio.Asio.dll" KeyPath="yes" />
+      </Component>
+      <Component Id="DllNAudioCore" Guid="B1014E20-1001-4E91-9A2B-100000000012">
+        <File Source="bin\Release\net48\NAudio.Core.dll" KeyPath="yes" />
+      </Component>
+      <Component Id="DllNAudioMidi" Guid="B1014E20-1001-4E91-9A2B-100000000013">
+        <File Source="bin\Release\net48\NAudio.Midi.dll" KeyPath="yes" />
+      </Component>
+      <Component Id="DllNAudioWasapi" Guid="B1014E20-1001-4E91-9A2B-100000000014">
+        <File Source="bin\Release\net48\NAudio.Wasapi.dll" KeyPath="yes" />
+      </Component>
+      <Component Id="DllNAudioWinForms" Guid="B1014E20-1001-4E91-9A2B-100000000015">
+        <File Source="bin\Release\net48\NAudio.WinForms.dll" KeyPath="yes" />
+      </Component>
+      <Component Id="DllNAudioWinMM" Guid="B1014E20-1001-4E91-9A2B-100000000016">
+        <File Source="bin\Release\net48\NAudio.WinMM.dll" KeyPath="yes" />
+      </Component>
+      <Component Id="DllWin32Registry" Guid="B1014E20-1001-4E91-9A2B-100000000017">
+        <File Source="bin\Release\net48\Microsoft.Win32.Registry.dll" KeyPath="yes" />
+      </Component>
+      <Component Id="DllSecAccessControl" Guid="B1014E20-1001-4E91-9A2B-100000000018">
+        <File Source="bin\Release\net48\System.Security.AccessControl.dll" KeyPath="yes" />
+      </Component>
+      <Component Id="DllSecPrincipal" Guid="B1014E20-1001-4E91-9A2B-100000000019">
+        <File Source="bin\Release\net48\System.Security.Principal.Windows.dll" KeyPath="yes" />
+      </Component>
+      <Component Id="InstallDirReg" Guid="B1014E20-1001-4E91-9A2B-100000000020">
+        <RegistryValue Root="HKCU" Key="Software\ArthurLMUOverlay" Name="InstallDirectory" Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <!-- Lightweight local Whisper CLI engine only (~3.6 MB; NO 488 MB .bin models bundled!) -->
+    <ComponentGroup Id="WhisperEngineFiles" Directory="WhisperDir">
+      <Component Id="WhisperCli" Guid="B1014E20-1001-4E91-9A2B-200000000001">
+        <File Source="Whisper\whisper-cli.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="WhisperDll" Guid="B1014E20-1001-4E91-9A2B-200000000002">
+        <File Source="Whisper\whisper.dll" KeyPath="yes" />
+      </Component>
+      <Component Id="GgmlDll" Guid="B1014E20-1001-4E91-9A2B-200000000003">
+        <File Source="Whisper\ggml.dll" KeyPath="yes" />
+      </Component>
+      <Component Id="GgmlBaseDll" Guid="B1014E20-1001-4E91-9A2B-200000000004">
+        <File Source="Whisper\ggml-base.dll" KeyPath="yes" />
+      </Component>
+      <Component Id="GgmlCpuDll" Guid="B1014E20-1001-4E91-9A2B-200000000005">
+        <File Source="Whisper\ggml-cpu.dll" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <ComponentGroup Id="LicenseFiles" Directory="LicencasDir">
+      <Component Id="LicSharedMemory" Guid="B1014E20-1001-4E91-9A2B-300000000001">
+        <File Name="SharedMemory-MIT.txt" Source="third_party\License.txt" KeyPath="yes" />
+      </Component>
+      <Component Id="LicFlags" Guid="B1014E20-1001-4E91-9A2B-300000000002">
+        <File Name="Bandeiras-MIT.txt" Source="third_party\flag-icons-LICENSE.txt" KeyPath="yes" />
+      </Component>
+      <Component Id="LicSimpleIcons" Guid="B1014E20-1001-4E91-9A2B-300000000003">
+        <File Name="SimpleIcons-CC0.txt" Source="third_party\SimpleIcons-LICENSE.md" KeyPath="yes" />
+      </Component>
+      <Component Id="LicCarLogos" Guid="B1014E20-1001-4E91-9A2B-300000000004">
+        <File Name="Marcas-dos-carros.txt" Source="third_party\CarLogos-NOTICE.txt" KeyPath="yes" />
+      </Component>
+      <Component Id="LicSector" Guid="B1014E20-1001-4E91-9A2B-300000000005">
+        <File Name="Sector-MIT.txt" Source="third_party\Sector-MIT.txt" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <ComponentGroup Id="AppShortcuts">
+      <Component Id="StartMenuShortcut" Directory="ProgramMenuFolder" Guid="B1014E20-1001-4E91-9A2B-400000000001">
+        <Shortcut Id="ApplicationStartMenuShortcut"
+                  Name="Arts LMU OVERLAY"
+                  Description="Overlay de telemetria, Frenagem, Coach IA e Spotter para Le Mans Ultimate"
+                  Target="[#LMUOverlayExe]"
+                  WorkingDirectory="INSTALLFOLDER"
+                  Icon="AppIcon.ico" />
+        <RegistryValue Root="HKCU" Key="Software\ArthurLMUOverlay" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+      <Component Id="DesktopShortcut" Directory="DesktopFolder" Guid="B1014E20-1001-4E91-9A2B-400000000002">
+        <Shortcut Id="ApplicationDesktopShortcut"
+                  Name="Arts LMU OVERLAY"
+                  Description="Overlay de telemetria, Frenagem, Coach IA e Spotter para Le Mans Ultimate"
+                  Target="[#LMUOverlayExe]"
+                  WorkingDirectory="INSTALLFOLDER"
+                  Icon="AppIcon.ico" />
+        <RegistryValue Root="HKCU" Key="Software\ArthurLMUOverlay" Name="DesktopShortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+  </Package>
+</Wix>

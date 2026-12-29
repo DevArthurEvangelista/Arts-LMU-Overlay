@@ -171,7 +171,7 @@ namespace Arthur.LmuOverlay
         double lastReplayTickSec;
         int revision = -1, loadRequest, analysisRequest;
         string diskWarning = "", displayedKey = "", loadedSession = "", pendingImportBanner = "";
-        PitButton refreshButton, importRefBtn, playBtn, zoomBtn, lossesTabBtn, segmentsTabBtn;
+        PitButton refreshButton, importRefBtn, bestLapBtn, playBtn, zoomBtn, lossesTabBtn, segmentsTabBtn;
         public Action<bool> PopupStateChanged;
 
         public LearningWindow(LearningStore storage, LearningPump recording)
@@ -209,7 +209,7 @@ namespace Arthur.LmuOverlay
             sessionRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 148));
             sessionRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 144));
             sessionRow.Controls.Add(Field("SESSÃO GRAVADA", sessions), 0, 0);
-            importRefBtn = SettingsUi.Button("Importar .ld", ImportReferenceFiles, PitButtonKind.Primary);
+            importRefBtn = SettingsUi.Button("Importar volta (.ld)", ImportReferenceFiles, PitButtonKind.Primary);
             importRefBtn.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
             importRefBtn.Margin = new Padding(8, 0, 0, 5);
             sessionRow.Controls.Add(importRefBtn, 1, 0);
@@ -222,8 +222,8 @@ namespace Arthur.LmuOverlay
             var aRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Margin = new Padding(0) };
             aRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 45));
             aRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 55));
-            aRow.Controls.Add(Field("PILOTO A • SUA VOLTA", pilotA), 0, 0);
-            aRow.Controls.Add(Field("VOLTA A", lapA), 1, 0);
+            aRow.Controls.Add(Field("SEU PILOTO (A)", pilotA), 0, 0);
+            aRow.Controls.Add(Field("SUA VOLTA (A)", lapA), 1, 0);
             root.Controls.Add(aRow, 0, 3);
             root.Controls.Add(tabs, 0, 4);
 
@@ -355,7 +355,7 @@ namespace Arthur.LmuOverlay
 
         void BuildHistory()
         {
-            var page = new TabPage("  Histórico de voltas  ") { BackColor = Theme.Background, Padding = new Padding(10) };
+            var page = new TabPage("  Histórico  ") { BackColor = Theme.Background, Padding = new Padding(10) };
             tabs.TabPages.Add(page);
             var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3 };
             body.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
@@ -372,7 +372,7 @@ namespace Arthur.LmuOverlay
             Column(history, "SETOR 2", 95);
             Column(history, "SETOR 3", 95);
             Column(history, "ESTADO DA VOLTA", 240, false);
-            var action = SettingsUi.Button("Comparar e dar Replay no mapa", () => tabs.SelectedIndex = 1, PitButtonKind.Primary);
+            var action = SettingsUi.Button("Comparar esta volta ▶", () => tabs.SelectedIndex = 1, PitButtonKind.Primary);
             action.Anchor = AnchorStyles.Left | AnchorStyles.Bottom;
             action.Margin = new Padding(0, 8, 0, 0);
             body.Controls.Add(action, 0, 2);
@@ -380,7 +380,7 @@ namespace Arthur.LmuOverlay
 
         void BuildComparison()
         {
-            var page = new TabPage("  Comparar no mapa (Replay & Linhas)  ") { BackColor = Theme.Background, Padding = new Padding(10) };
+            var page = new TabPage("  Comparar & Replay  ") { BackColor = Theme.Background, Padding = new Padding(10) };
             tabs.TabPages.Add(page);
             var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Margin = new Padding(0) };
             body.RowStyles.Add(new RowStyle(SizeType.Absolute, 58));
@@ -393,9 +393,9 @@ namespace Arthur.LmuOverlay
             row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 52));
             row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 146));
             row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 92));
-            row.Controls.Add(Field("REFERÊNCIA B (PILOTO OU .LD IMPORTADO)", pilotB), 0, 0);
+            row.Controls.Add(Field("COMPARAR COM (PILOTO OU REFERÊNCIA)", pilotB), 0, 0);
             row.Controls.Add(Field("VOLTA B", lapB), 1, 0);
-            var best = SettingsUi.Button("Melhor válida", () =>
+            bestLapBtn = SettingsUi.Button("Melhor válida", () =>
             {
                 var selected = pilotB.SelectedItem as Pilot;
                 if (selected == null || selected.ExternalRef != null) return;
@@ -403,10 +403,10 @@ namespace Arthur.LmuOverlay
                 if (bestLap == null) { notice.Text = "Este piloto ainda não tem volta válida gravada."; return; }
                 lapB.SelectedItem = bestLap;
             });
-            best.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
-            best.Margin = new Padding(0, 0, 8, 5);
-            row.Controls.Add(best, 2, 0);
-            row.Controls.Add(Field("TRECHO (m)", segmentSize), 3, 0);
+            bestLapBtn.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
+            bestLapBtn.Margin = new Padding(0, 0, 8, 5);
+            row.Controls.Add(bestLapBtn, 2, 0);
+            row.Controls.Add(Field("BLOCO (m)", segmentSize), 3, 0);
             body.Controls.Add(row, 0, 0);
 
             notice.Dock = DockStyle.Fill;
@@ -729,7 +729,9 @@ namespace Arthur.LmuOverlay
                 laps = new LearningLapInfo[0];
                 trackRefs = new LearningReferenceEntry[0];
                 FillPilots();
-                historyNotice.Text = "Ainda não há voltas gravadas. Deixe o Arts aberto e entre na pista; o histórico é salvo automaticamente.";
+                historyNotice.Text = !string.IsNullOrEmpty(pendingImportBanner)
+                    ? pendingImportBanner + " — Entre na pista no LMU para gravar suas voltas e comparar."
+                    : "Ainda não há voltas gravadas. Deixe o Arts aberto e entre na pista; o histórico é salvo automaticamente.";
                 return;
             }
             if (loadedSession != session.Id)
@@ -879,12 +881,17 @@ namespace Arthur.LmuOverlay
             map.Comparison = charts.Comparison = null;
             map.Selected = charts.Selected = -1;
             map.CursorDistance = charts.CursorDistance = -1;
+            if (playBtn != null) playBtn.Enabled = false;
+            if (zoomBtn != null) zoomBtn.Enabled = false;
+            if (bestLapBtn != null) bestLapBtn.Enabled = false;
             map.Invalidate();
             charts.Invalidate();
             sectors.Rows.Clear();
             segments.Rows.Clear();
             losses.Rows.Clear();
-            notice.Text = message;
+            notice.Text = !string.IsNullOrEmpty(pendingImportBanner)
+                ? pendingImportBanner + " • " + message
+                : message;
         }
 
         void Analyze()
@@ -964,13 +971,19 @@ namespace Arthur.LmuOverlay
             }
             syncing = false;
 
-            string alignTag = comparison.CoordinatesAligned ? " • Traçado GPS alinhado ao LMU" : "";
             string lossSummary = comparison.TopLosses != null && comparison.TopLosses.Length > 0
                 ? " • Maior perda: #" + comparison.TopLosses[0].Rank + " (+" + comparison.TopLosses[0].TimeLostSec.ToString("0.00", Format.Br) + "s em " + comparison.TopLosses[0].FocusMeters.ToString("0") + " m)"
                 : "";
             string prefixBanner = !string.IsNullOrEmpty(pendingImportBanner) ? pendingImportBanner + " | " : "";
             pendingImportBanner = "";
-            notice.Text = prefixBanner + "Pronto para replay! Dê ▶ Play ou arraste nos gráficos" + alignTag + lossSummary;
+            if (playBtn != null) playBtn.Enabled = true;
+            if (zoomBtn != null) zoomBtn.Enabled = true;
+            if (bestLapBtn != null)
+            {
+                var selB = pilotB.SelectedItem as Pilot;
+                bestLapBtn.Enabled = selB != null && selB.ExternalRef == null;
+            }
+            notice.Text = prefixBanner + "Dê ▶ Play (Espaço), clique em #1–#5 ou arraste nos gráficos" + lossSummary;
             SelectSegment(0);
             replayElapsedSec = Format.Finite(comparison.FirstValidTimeA) ? comparison.FirstValidTimeA : 0.0;
             SetCursorDistance(0.0, true);
